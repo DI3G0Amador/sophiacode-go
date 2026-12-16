@@ -1,0 +1,208 @@
+# SophiaCode v2 (Go Edition)
+
+[![CI](https://github.com/DI3G0Amador/sophiacode-go/actions/workflows/ci.yml/badge.svg)](https://github.com/DI3G0Amador/sophiacode-go/actions/workflows/ci.yml)
+![Go Version](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go)
+![Dependencies](https://img.shields.io/badge/Dependencies-0%20external%20(stdlib%20only)-success)
+![License](https://img.shields.io/badge/License-MIT-blue)
+
+**Universal AI Agent Harness Configurator, PageRank Repository Mapper, Legacy-Shielding Engine & Local REST/SSE API.**
+
+SophiaCode **does not replace** Claude Code, Codex, Cursor, Antigravity, or OpenCode — it works **alongside** them as a Git-backed context, rules, memory, and MCP control plane so autonomous coding agents stay fast, token-efficient, and faithful to your business invariants.
+
+---
+
+## Why SophiaCode Exists
+
+When AI coding agents work on real repositories, three failure modes happen repeatedly:
+
+1. **Context bloat & blind file scanning** — agents burn tokens grepping lockfiles, generated code, and irrelevant folders before finding the core modules.
+2. **Silent refactoring of critical legacy rules** — without mechanical guardrails, agents "clean up" subtle domain edge cases they mistake for dead or messy code.
+3. **Harness lock-in & lost memory** — switching between Claude Code, Cursor, Codex, or Antigravity resets institutional context and lessons learned.
+
+SophiaCode solves this with a **zero-token local structural core** stored as plain Git-tracked Markdown/JSON under `.agents/` and `.sophiacode/`, plus idempotent root bridges (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`).
+
+---
+
+## Architecture & Trade-offs: Why Pure Go (vs. Node.js/TS v1)
+
+SophiaCode v1 started in Node.js/TypeScript. Version 2 was re-architected in **Go using only the standard library** (`0` third-party packages in `go.mod`):
+
+| Dimension | v1 (Node.js / TypeScript) | v2 (Pure Go — `sophiaCode-go`) | Trade-off & Rationale |
+| :--- | :--- | :--- | :--- |
+| **Distribution & Startup** | Requires Node runtime + `node_modules` | Single native binary, millisecond startup | Instant CLI & local server execution with zero runtime setup for end users |
+| **Supply-Chain Footprint** | External CLI, glob, and LLM SDK trees | **0 external dependencies** (`go/ast`, `net/http`, `encoding/json`) | Tiny audit surface, deterministic builds, and trivial CI |
+| **Codebase Mapping** | Static dump capped at 150 files + LLM summary | Local dependency graph + **PageRank** + **Token Budgeter** | Ranks core modules deterministically with zero LLM tokens before any prompt runs |
+| **Legacy Protection** | Passive markdown guidelines | Heuristic hotspot detector + interactive **legacy shielding** | Flags large/coupled/nested/`LEGACY`/`HACK` code and shields confirmed invariants |
+| **Extensibility** | Coupled CLI flows | **Hexagonal Architecture (Ports & Adapters)** | CLI, REST/SSE API, and upcoming MCP/Web UI adapters share one pure core |
+
+---
+
+## Hexagonal Architecture
+
+`internal/core` is completely pure — it never imports terminal I/O, filesystem, or HTTP packages. Inbound and outbound adapters plug into explicit `ports` interfaces.
+
+```mermaid
+flowchart TB
+    subgraph Inbound["Inbound Adapters (Driving)"]
+        CLI["CLI Router & Prompter (internal/adapters/inbound/cli)"]
+        HTTP["Local REST + SSE API (internal/adapters/inbound/http)"]
+        MCP["Local MCP Server - Planned (internal/adapters/inbound/mcp)"]
+    end
+
+    subgraph Core["Hexagon Core (internal/core - Pure Go)"]
+        MAP["MapService (Graph, PageRank, Hotspots, Token Budgeter)"]
+        DISC["DiscoveryService (Gap Interview & Legacy Shielding)"]
+        HARN["HarnessService (Bridges, Rules, Skills, Lessons, Budget)"]
+        SPEC["SpecsService (Specs & Kanban Tasks Lifecycle)"]
+        PORTS["Ports & Domain Models (domain / ports)"]
+    end
+
+    subgraph Outbound["Outbound Adapters (Driven)"]
+        FS["LocalScanner & LocalStore (.gitignore, .agents/, .sophiacode/)"]
+        PARSE["Language Parsers (go/ast, TS/TSX/JS, Generic Fallback)"]
+        MCPREG["LocalMCPRegistry (.mcp.json CRUD + Read-Only Env Discovery)"]
+        AI["BYOK AI Providers (Gemini, OpenAI, Ollama via net/http)"]
+    end
+
+    CLI --> Core
+    HTTP --> Core
+    MCP -.-> Core
+    Core --> PORTS
+    PORTS --> FS
+    PORTS --> PARSE
+    PORTS --> MCPREG
+    PORTS --> AI
+```
+
+---
+
+## Quick Start
+
+### Build
+
+```bash
+git clone https://github.com/DI3G0Amador/sophiacode-go.git
+cd sophiacode-go
+go build -o sophiacode .
+```
+
+### 1. Map any repository (Zero LLM tokens)
+
+Builds `.sophiacode/graph.json` and a token-budgeted `.agents/MAP.md` using Go (`go/ast`) and TypeScript/TSX/JS dependency graphs + PageRank:
+
+```bash
+./sophiacode map --dir /path/to/repo --budget 4000
+# Focus boost (10x rank weight) on specific domain terms or simulate without writing:
+./sophiacode map --dir /path/to/repo --focus auth,billing --dry-run
+```
+
+### 2. Run gap discovery & shield legacy business rules
+
+Combines the PageRank map + detected hotspots (`LARGE_FILE`, `LONG_FUNCTION`, `DEEP_NESTING`, `HIGH_COUPLING`, `LEGACY_MARKER`) to interview the developer and generate `.agents/rules/business-rules.md` and `.agents/rules/protected-legacy.md`:
+
+```bash
+# Offline heuristic mode (zero API keys required):
+./sophiacode init --dir /path/to/repo --no-ai
+
+# Or BYOK AI-assisted discovery (reads GEMINI_API_KEY / OPENAI_API_KEY / OLLAMA_BASE_URL from env):
+./sophiacode init --dir /path/to/repo --provider auto
+```
+
+> **Secret hygiene:** API keys are read strictly from environment variables and are never written to `.sophiacode/config.json`.
+
+### 3. Manage bridges, rules, lessons, MCPs & context budget
+
+```bash
+# Inspect bridges, rules, skills, connected MCPs, and always-on token budget (<24KB/file, <20k tokens):
+./sophiacode harness status --dir /path/to/repo
+
+# Idempotently inject/update managed blocks in AGENTS.md, CLAUDE.md, and .cursorrules:
+./sophiacode harness sync --dir /path/to/repo --targets agents,claude,cursor
+
+# Record a mechanical lesson in .agents/lessons.md:
+./sophiacode harness lesson --dir /path/to/repo --tag GO --cause "Unbounded body" --action "Wrap with http.MaxBytesReader"
+
+# Register a project-scoped MCP server in .mcp.json:
+./sophiacode harness mcp add --dir /path/to/repo --name sqlite --command npx --args "-y,@modelcontextprotocol/server-sqlite"
+```
+
+### 4. Start the local REST JSON + SSE API server
+
+Exposes the full control plane (ready for the upcoming Web UI) bound to `127.0.0.1`:
+
+```bash
+./sophiacode serve --dir /path/to/repo --addr 127.0.0.1:4173
+```
+
+---
+
+## Local HTTP REST + SSE API (`/api/v1`)
+
+| Area | Endpoints | Notes |
+| :--- | :--- | :--- |
+| **Health & Config** | `GET /api/v1/health`, `GET/PUT /api/v1/config` | Non-secret project metadata only |
+| **Map & Hotspots** | `GET /api/v1/map`, `POST /api/v1/map/refresh`, `GET /api/v1/hotspots`, `PATCH /api/v1/hotspots/{index}` | Reconciles `protected-legacy` tags, `MAP.md`, and `protected-legacy.md` |
+| **Harness & Rules** | `GET /api/v1/harness/status`, `POST /api/v1/harness/sync`, `GET/PUT/DELETE /api/v1/harness/rules/{name}` | Tracks 18 KB warnings & 24 KB / 20k-token budget |
+| **Skills & Lessons** | `GET/PUT/DELETE /api/v1/harness/skills/{name}`, `GET/PUT/POST /api/v1/harness/lessons` | Slug-validated `.agents/skills/` & `lessons.md` |
+| **MCP Registry** | `GET/POST /api/v1/harness/mcps`, `DELETE /api/v1/harness/mcps/{name}` | Project `.mcp.json` CRUD + read-only env discovery (exposes `envKeys` only) |
+| **Specs & Kanban** | `GET/POST /api/v1/specs`, `GET/PUT /api/v1/specs/{slug}`, `POST /api/v1/specs/{slug}/archive` | Backed directly by `.agents/specs/{active,archive}/` |
+| **Live Events** | `GET /api/v1/events` | Server-Sent Events stream for API mutations & file watcher |
+
+**Built-in safety defaults:** `127.0.0.1` loopback bind, localhost-only CORS, `1 MiB` request cap (`http.MaxBytesReader` → HTTP `413`), and path-traversal protection across file/rule/skill/spec stores.
+
+---
+
+## Running Tests
+
+```bash
+go vet ./...
+go test -race -count=1 -v ./...
+```
+
+> **Windows note:** If Windows Smart App Control blocks unsigned temporary test binaries or `CGO_ENABLED` is disabled for `-race`, run:
+> ```powershell
+> go test -ldflags="-s -w" -count=1 -v ./...
+> ```
+
+---
+
+## Repository Structure
+
+```text
+sophiaCode-go/
+├── .github/workflows/ci.yml              # GitHub Actions: go vet, go test -race, go build
+├── ARQUITETURA.md                        # Full product specification & 9-phase roadmap (PT-BR)
+├── LICENSE                               # MIT License
+├── README.md
+├── go.mod                                # Module sophiacode (go 1.24.0, 0 external deps)
+├── main.go                               # Composition root
+└── internal/
+    ├── core/
+    │   ├── domain/                       # Pure entities (RepoGraph, Discovery, Harness, Spec)
+    │   ├── ports/                        # Driving/driven interfaces
+    │   └── services/                     # mapper, discovery, harness, specs
+    └── adapters/
+        ├── inbound/
+        │   ├── cli/                      # Router, terminal prompter & POSIX exit codes (0/1/2)
+        │   └── http/                     # REST JSON + SSE server & file watcher
+        └── outbound/
+            ├── ai/                       # Pure net/http BYOK clients (Gemini, OpenAI, Ollama)
+            ├── fs/                       # .gitignore scanner, config/rules/harness/spec stores
+            ├── mcpregistry/              # .mcp.json CRUD + read-only env MCP discovery
+            └── parsers/                  # Go (go/ast), TypeScript/TSX/JS & generic fallback
+```
+
+---
+
+## Roadmap
+
+- [x] **Phase 0–1:** Hexagonal foundation, CLI router, `.gitignore` scanner, Go/TS parsers, PageRank & `MAP.md` budgeter
+- [x] **Phase 2:** Gap discovery interview & legacy business-rule shielding (`sophiacode init`)
+- [x] **Phase 3:** Universal harness manager, idempotent root bridges, lessons, budget & MCP registry (`sophiacode harness`)
+- [x] **Phase 4:** Local REST JSON + SSE API server (`sophiacode serve`)
+- [ ] **Phase 5:** Spec & vertically sliced task/subtask generator (`sophiacode task`)
+- [ ] **Phase 6:** Embedded Web UI ("Agents OneDrive" + drag-and-drop Kanban via `go:embed`)
+- [ ] **Phase 7:** Local STDIO MCP server (`sophiacode mcp`) & cross-harness `HANDOFF.md`
+- [ ] **Phase 8:** Mechanical Quality Gates (`sophiacode audit` with SHA-256 immutable shields) & Sophia Cloud AI adapter
+
+See [ARQUITETURA.md](ARQUITETURA.md) for the detailed Portuguese architecture spec.
