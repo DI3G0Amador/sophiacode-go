@@ -1,0 +1,198 @@
+package parsers
+
+import (
+	"slices"
+	"testing"
+
+	"sophiacode/internal/core/domain"
+)
+
+func TestGoParser(t *testing.T) {
+	src := `package billing
+
+import (
+	"fmt"
+	"sophiacode/internal/core/domain"
+)
+
+type Calculator interface {
+	Calculate(amount int) int
+}
+
+type InvoiceService struct{}
+
+// HACK: legado do ERP antigo - NAO MEXER sem validar imposto
+func (s *InvoiceService) Process(n int) error {
+	if n > 0 {
+		for i := 0; i < n; i++ {
+			if i%2 == 0 {
+				if i > 4 {
+					if i > 6 {
+						fmt.Println(i)
+					}
+				}
+			}
+		}
+	}
+	return helper()
+}
+
+func helper() error {
+	_ = domain.NodeKindCode
+	return nil
+}
+`
+	p := NewGoParser()
+	if !p.Supports("internal/billing/service.go") {
+		t.Fatal("expected GoParser to support .go file")
+	}
+
+	parsed, err := p.Parse("internal/billing/service.go", []byte(src))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+
+	if parsed.Language != "Go" {
+		t.Errorf("got language %q, want Go", parsed.Language)
+	}
+	if !slices.Equal(parsed.Imports, []string{"fmt", "sophiacode/internal/core/domain"}) {
+		t.Errorf("unexpected imports: %v", parsed.Imports)
+	}
+	if parsed.MaxNesting < 5 {
+		t.Errorf("expected MaxNesting >= 5, got %d", parsed.MaxNesting)
+	}
+	if len(parsed.Markers) == 0 {
+		t.Fatal("expected legacy marker to be detected")
+	}
+
+	var foundMethod, foundIface bool
+	for _, sym := range parsed.Symbols {
+		if sym.Kind == domain.SymbolKindInterface && sym.Name == "Calculator" && sym.Exported {
+			foundIface = true
+		}
+		if sym.Kind == domain.SymbolKindMethod && sym.Name == "InvoiceService.Process" && sym.Exported {
+			foundMethod = true
+			if !slices.Contains(sym.Calls, "fmt.Println") || !slices.Contains(sym.Calls, "helper") {
+				t.Errorf("expected Calls to include fmt.Println and helper, got %v", sym.Calls)
+			}
+		}
+	}
+	if !foundIface || !foundMethod {
+		t.Fatalf("missing expected symbols: iface=%v method=%v (symbols=%+v)", foundIface, foundMethod, parsed.Symbols)
+	}
+}
+
+func TestTypeScriptParser(t *testing.T) {
+	src := `import { runInitFlow } from '../core/orchestrator.js';
+import 'dotenv/config';
+const fs = require('fs/promises');
+
+export interface TaskConfig {
+  id: string;
+}
+
+export type Mode = 'chat' | 'menu';
+
+// WORKAROUND: keep legacy token parser intact
+export async function runTask(name: string): Promise<void> {
+  if (name) {
+    for (const ch of name) {
+      if (ch === '{') {
+        console.log("{not-a-block}");
+      }
+    }
+  }
+}
+
+export const buildPrompt = (ctx: string) => {
+  return ctx.trim();
+};
+
+export class Runner {}
+`
+	p := NewTypeScriptParser()
+	if !p.Supports("src/commands/task.ts") {
+		t.Fatal("expected TypeScriptParser to support .ts")
+	}
+
+	parsed, err := p.Parse("src/commands/task.ts", []byte(src))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+
+	if parsed.Language != "TypeScript" {
+		t.Errorf("got language %q, want TypeScript", parsed.Language)
+	}
+	wantImports := []string{"../core/orchestrator.js", "dotenv/config", "fs/promises"}
+	for _, imp := range wantImports {
+		if !slices.Contains(parsed.Imports, imp) {
+			t.Errorf("missing import %q in %v", imp, parsed.Imports)
+		}
+	}
+
+	wantNames := map[string]domain.SymbolKind{
+		"TaskConfig":  domain.SymbolKindInterface,
+		"Mode":        domain.SymbolKindType,
+		"runTask":     domain.SymbolKindFunc,
+		"buildPrompt": domain.SymbolKindFunc,
+		"Runner":      domain.SymbolKindClass,
+	}
+	found := make(map[string]domain.Symbol)
+	for _, sym := range parsed.Symbols {
+		found[sym.Name] = sym
+	}
+	for name, kind := range wantNames {
+		sym, ok := found[name]
+		if !ok {
+			t.Errorf("missing symbol %q", name)
+			continue
+		}
+		if sym.Kind != kind || !sym.Exported {
+			t.Errorf("symbol %q mismatch: %+v", name, sym)
+		}
+	}
+	if len(parsed.Markers) != 1 || parsed.Markers[0].Kind != "WORKAROUND" {
+		t.Errorf("expected WORKAROUND marker, got %+v", parsed.Markers)
+	}
+}
+
+func TestGenericParser(t *testing.T) {
+	p := NewGenericParser()
+	parsed, err := p.Parse("migrations/001.sql", []byte("-- FIXME: index pending\nSELECT 1;\n"))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if parsed.Language != "SQL" {
+		t.Errorf("got language %q, want SQL", parsed.Language)
+	}
+	if parsed.Lines != 2 {
+		t.Errorf("got %d lines, want 2", parsed.Lines)
+	}
+	if len(parsed.Markers) != 1 || parsed.Markers[0].Kind != "FIXME" {
+		t.Errorf("expected FIXME marker, got %+v", parsed.Markers)
+	}
+}
+
+func TestTypeScriptParserIgnoresNestedSymbols(t *testing.T) {
+	src := `declare module '@tanstack/react-router' {
+  interface Register {
+    router: unknown;
+  }
+}
+
+export const BlueprintBackground: React.FC = () => {
+  const render = () => {
+    return 1;
+  };
+  return render();
+};
+`
+	p := NewTypeScriptParser()
+	parsed, err := p.Parse("src/components/BlueprintBackground.tsx", []byte(src))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if len(parsed.Symbols) != 1 || parsed.Symbols[0].Name != "BlueprintBackground" {
+		t.Fatalf("expected only top-level symbol BlueprintBackground, got %+v", parsed.Symbols)
+	}
+}

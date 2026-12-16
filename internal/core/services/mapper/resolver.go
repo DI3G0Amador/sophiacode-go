@@ -1,0 +1,270 @@
+package mapper
+
+import (
+	"encoding/json"
+	"path"
+	"sort"
+	"strings"
+
+	"sophiacode/internal/core/domain"
+)
+
+// ExtractGoModulePath parses the module path from a go.mod file.
+func ExtractGoModulePath(goModBytes []byte) string {
+	for _, rawLine := range strings.Split(string(goModBytes), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if strings.HasPrefix(line, "module ") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 {
+				return strings.TrimSpace(fields[1])
+			}
+		}
+	}
+	return ""
+}
+
+// DetectStack identifies languages, frameworks, and tools present in the repository.
+func DetectStack(files []string, readFile func(string) ([]byte, error)) []string {
+	fileSet := make(map[string]bool, len(files))
+	hasGo := false
+	hasTS := false
+	hasJS := false
+	hasPy := false
+
+	for _, f := range files {
+		fileSet[f] = true
+		lower := strings.ToLower(f)
+		switch {
+		case strings.HasSuffix(lower, ".go"):
+			hasGo = true
+		case strings.HasSuffix(lower, ".ts") || strings.HasSuffix(lower, ".tsx"):
+			hasTS = true
+		case strings.HasSuffix(lower, ".js") || strings.HasSuffix(lower, ".jsx") || strings.HasSuffix(lower, ".mjs"):
+			hasJS = true
+		case strings.HasSuffix(lower, ".py"):
+			hasPy = true
+		}
+	}
+
+	seen := make(map[string]bool)
+	var stack []string
+	add := func(s string) {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			stack = append(stack, s)
+		}
+	}
+
+	if fileSet["go.mod"] || hasGo {
+		add("Go")
+	}
+	if fileSet["tsconfig.json"] || hasTS {
+		add("TypeScript")
+	}
+	if fileSet["package.json"] || hasJS {
+		add("Node.js/JavaScript")
+	}
+	if fileSet["pyproject.toml"] || fileSet["requirements.txt"] || hasPy {
+		add("Python")
+	}
+	if fileSet["Dockerfile"] {
+		add("Docker")
+	}
+
+	if fileSet["package.json"] && readFile != nil {
+		if raw, err := readFile("package.json"); err == nil {
+			var pkg struct {
+				Dependencies    map[string]string `json:"dependencies"`
+				DevDependencies map[string]string `json:"devDependencies"`
+			}
+			if json.Unmarshal(raw, &pkg) == nil {
+				known := map[string]string{
+					"react":                  "React",
+					"next":                   "Next.js",
+					"vite":                   "Vite",
+					"svelte":                 "Svelte",
+					"vue":                    "Vue",
+					"tailwindcss":            "Tailwind CSS",
+					"@tailwindcss/vite":      "Tailwind CSS",
+					"@tanstack/react-router": "TanStack Router",
+					"@tanstack/react-query":  "TanStack Query",
+					"oxlint":                 "Oxlint",
+					"express":                "Express",
+					"fastify":                "Fastify",
+					"commander":              "Commander",
+					"@clack/prompts":         "Clack CLI",
+					"vitest":                 "Vitest",
+					"jest":                   "Jest",
+					"@google/genai":          "Gemini SDK",
+					"openai":                 "OpenAI SDK",
+					"prisma":                 "Prisma",
+					"drizzle-orm":            "Drizzle ORM",
+				}
+				checkDeps := func(deps map[string]string) {
+					keys := make([]string, 0, len(deps))
+					for k := range deps {
+						keys = append(keys, k)
+					}
+					sort.Strings(keys)
+					for _, k := range keys {
+						if label, ok := known[k]; ok {
+							add(label)
+						}
+					}
+				}
+				checkDeps(pkg.Dependencies)
+				checkDeps(pkg.DevDependencies)
+			}
+		}
+	}
+
+	return stack
+}
+
+// ClassifyNodeKind categorizes a file into code, test, config, or doc.
+func ClassifyNodeKind(relPath string) domain.NodeKind {
+	lower := strings.ToLower(relPath)
+	base := path.Base(lower)
+
+	if strings.HasSuffix(lower, "_test.go") ||
+		strings.Contains(lower, ".test.") ||
+		strings.Contains(lower, ".spec.") ||
+		strings.HasPrefix(lower, "tests/") ||
+		strings.Contains(lower, "/tests/") ||
+		strings.Contains(lower, "/__tests__/") {
+		return domain.NodeKindTest
+	}
+
+	ext := path.Ext(lower)
+	switch ext {
+	case ".md", ".txt", ".rst":
+		return domain.NodeKindDoc
+	case ".json", ".yaml", ".yml", ".toml", ".mod", ".sum", ".lock", ".ini":
+		return domain.NodeKindConfig
+	}
+
+	if strings.HasPrefix(base, ".env") || base == "dockerfile" || base == "makefile" || base == ".gitignore" || base == ".prettierrc" {
+		return domain.NodeKindConfig
+	}
+
+	return domain.NodeKindCode
+}
+
+// ResolveInternalDeps resolves relative TS/JS imports and Go module imports into file-level edges.
+func ResolveInternalDeps(nodes map[string]*domain.FileNode, goModulePath string) []domain.Edge {
+	paths := make([]string, 0, len(nodes))
+	for p := range nodes {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+
+	// Index non-test Go files by package directory for fast Go internal import resolution.
+	goPkgFiles := make(map[string][]string)
+	for _, p := range paths {
+		n := nodes[p]
+		if n.Language == "Go" && n.Kind == domain.NodeKindCode {
+			dir := path.Dir(p)
+			goPkgFiles[dir] = append(goPkgFiles[dir], p)
+		}
+	}
+
+	var edges []domain.Edge
+	for _, fromPath := range paths {
+		node := nodes[fromPath]
+		depSet := make(map[string]bool)
+
+		for _, imp := range node.Imports {
+			switch node.Language {
+			case "Go":
+				if goModulePath != "" && (imp == goModulePath || strings.HasPrefix(imp, goModulePath+"/")) {
+					pkgDir := strings.TrimPrefix(imp, goModulePath)
+					pkgDir = strings.TrimPrefix(pkgDir, "/")
+					if pkgDir == "" {
+						pkgDir = "."
+					}
+					for _, target := range goPkgFiles[pkgDir] {
+						if target != fromPath {
+							depSet[target] = true
+						}
+					}
+				}
+			case "TypeScript", "JavaScript":
+				if strings.HasPrefix(imp, "./") || strings.HasPrefix(imp, "../") {
+					if target := resolveTSRelativeImport(fromPath, imp, nodes); target != "" && target != fromPath {
+						depSet[target] = true
+					}
+				}
+			}
+		}
+
+		if len(depSet) > 0 {
+			deps := make([]string, 0, len(depSet))
+			for dep := range depSet {
+				deps = append(deps, dep)
+				edges = append(edges, domain.Edge{
+					From: fromPath,
+					To:   dep,
+					Kind: "import",
+				})
+			}
+			sort.Strings(deps)
+			node.InternalDeps = deps
+		} else {
+			node.InternalDeps = nil
+		}
+	}
+
+	sort.Slice(edges, func(i, j int) bool {
+		if edges[i].From != edges[j].From {
+			return edges[i].From < edges[j].From
+		}
+		return edges[i].To < edges[j].To
+	})
+
+	return edges
+}
+
+func resolveTSRelativeImport(fromPath, imp string, nodes map[string]*domain.FileNode) string {
+	joined := path.Clean(path.Join(path.Dir(fromPath), imp))
+	if joined == "." || strings.HasPrefix(joined, "../") {
+		return ""
+	}
+
+	candidates := []string{joined}
+
+	// TypeScript ESM imports often reference `.js` / `.jsx` / `.mjs` for `.ts` / `.tsx` files.
+	ext := strings.ToLower(path.Ext(joined))
+	if ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs" {
+		stem := strings.TrimSuffix(joined, path.Ext(joined))
+		candidates = append(candidates,
+			stem+".ts",
+			stem+".tsx",
+			stem+".mts",
+			stem+".js",
+			stem+".jsx",
+			stem+".mjs",
+			stem+".cjs",
+		)
+	}
+
+	candidates = append(candidates,
+		joined+".ts",
+		joined+".tsx",
+		joined+".mts",
+		joined+".js",
+		joined+".jsx",
+		joined+".mjs",
+		joined+".cjs",
+		joined+"/index.ts",
+		joined+"/index.tsx",
+		joined+"/index.js",
+		joined+"/index.jsx",
+	)
+
+	for _, c := range candidates {
+		if _, ok := nodes[c]; ok {
+			return c
+		}
+	}
+	return ""
+}
