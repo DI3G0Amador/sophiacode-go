@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"sophiacode/internal/adapters/outbound/ai"
-	"sophiacode/internal/adapters/outbound/fs"
-	"sophiacode/internal/adapters/outbound/mcpregistry"
-	"sophiacode/internal/adapters/outbound/parsers"
-	"sophiacode/internal/core/domain"
-	"sophiacode/internal/core/services/discovery"
-	"sophiacode/internal/core/services/harness"
-	"sophiacode/internal/core/services/mapper"
-	"sophiacode/internal/core/services/specs"
+	"github.com/DI3G0Amador/sophiacode-go/internal/adapters/outbound/ai"
+	"github.com/DI3G0Amador/sophiacode-go/internal/adapters/outbound/fs"
+	"github.com/DI3G0Amador/sophiacode-go/internal/adapters/outbound/mcpregistry"
+	"github.com/DI3G0Amador/sophiacode-go/internal/adapters/outbound/parsers"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/services/discovery"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/services/harness"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/services/mapper"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/services/specs"
 )
 
 func setupTestHTTPServer(t *testing.T) (*httptest.Server, string) {

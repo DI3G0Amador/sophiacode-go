@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"sophiacode/internal/core/domain"
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 // Service manages feature specs, Kanban boards, and markdown checklists under .agents/specs/.

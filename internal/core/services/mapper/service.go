@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"sophiacode/internal/core/domain"
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 // MapService orchestrates local repository scanning, AST/regex parsing, dependency resolution,

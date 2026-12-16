@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"sophiacode/internal/core/domain"
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 type fakeScanner struct {
@@ -274,10 +274,10 @@ func TestEntrypointsDunderGeneratedAndStackDeterminism(t *testing.T) {
 	}
 
 	nodes := map[string]*domain.FileNode{
-		"src/main.tsx":        {Path: "src/main.tsx", Language: "TypeScript", Kind: domain.NodeKindCode, Lines: 20},
+		"src/main.tsx":          {Path: "src/main.tsx", Language: "TypeScript", Kind: domain.NodeKindCode, Lines: 20},
 		"src/routes/__root.tsx": {Path: "src/routes/__root.tsx", Language: "TypeScript", Kind: domain.NodeKindCode, Lines: 50},
-		"src/_internal.ts":    {Path: "src/_internal.ts", Language: "TypeScript", Kind: domain.NodeKindCode, Lines: 50},
-		"src/routeTree.gen.ts": {Path: "src/routeTree.gen.ts", Language: "TypeScript", Kind: domain.NodeKindCode, Lines: 900},
+		"src/_internal.ts":      {Path: "src/_internal.ts", Language: "TypeScript", Kind: domain.NodeKindCode, Lines: 50},
+		"src/routeTree.gen.ts":  {Path: "src/routeTree.gen.ts", Language: "TypeScript", Kind: domain.NodeKindCode, Lines: 900},
 	}
 
 	ComputePageRank(nodes, nil, domain.MapOptions{})

@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 var _ ports.FileScanner = (*LocalScanner)(nil)

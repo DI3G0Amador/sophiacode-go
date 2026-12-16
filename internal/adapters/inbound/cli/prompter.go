@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 var _ ports.Prompter = (*TerminalPrompter)(nil)

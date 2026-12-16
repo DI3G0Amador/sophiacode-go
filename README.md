@@ -11,6 +11,28 @@ SophiaCode **does not replace** Claude Code, Codex, Cursor, Antigravity, or Open
 
 ---
 
+## Install in 1 Command
+
+### Option 1: Go toolchain (`go install`)
+
+```bash
+go install github.com/DI3G0Amador/sophiacode-go@latest
+```
+
+### Option 2: Pre-built binaries (no Go required)
+
+Download the static archive for **Linux**, **macOS**, or **Windows** (`amd64` / `arm64`) plus `checksums.txt` from [GitHub Releases](https://github.com/DI3G0Amador/sophiacode-go/releases).
+
+### Option 3: Build from source
+
+```bash
+git clone https://github.com/DI3G0Amador/sophiacode-go.git
+cd sophiacode-go
+go build -o sophiacode .
+```
+
+---
+
 ## Why SophiaCode Exists
 
 When AI coding agents work on real repositories, three failure modes happen repeatedly:
@@ -76,24 +98,16 @@ flowchart TB
 
 ---
 
-## Quick Start
-
-### Build
-
-```bash
-git clone https://github.com/DI3G0Amador/sophiacode-go.git
-cd sophiacode-go
-go build -o sophiacode .
-```
+## Quick Usage
 
 ### 1. Map any repository (Zero LLM tokens)
 
 Builds `.sophiacode/graph.json` and a token-budgeted `.agents/MAP.md` using Go (`go/ast`) and TypeScript/TSX/JS dependency graphs + PageRank:
 
 ```bash
-./sophiacode map --dir /path/to/repo --budget 4000
+sophiacode map --dir /path/to/repo --budget 4000
 # Focus boost (10x rank weight) on specific domain terms or simulate without writing:
-./sophiacode map --dir /path/to/repo --focus auth,billing --dry-run
+sophiacode map --dir /path/to/repo --focus auth,billing --dry-run
 ```
 
 ### 2. Run gap discovery & shield legacy business rules
@@ -102,10 +116,10 @@ Combines the PageRank map + detected hotspots (`LARGE_FILE`, `LONG_FUNCTION`, `D
 
 ```bash
 # Offline heuristic mode (zero API keys required):
-./sophiacode init --dir /path/to/repo --no-ai
+sophiacode init --dir /path/to/repo --no-ai
 
 # Or BYOK AI-assisted discovery (reads GEMINI_API_KEY / OPENAI_API_KEY / OLLAMA_BASE_URL from env):
-./sophiacode init --dir /path/to/repo --provider auto
+sophiacode init --dir /path/to/repo --provider auto
 ```
 
 > **Secret hygiene:** API keys are read strictly from environment variables and are never written to `.sophiacode/config.json`.
@@ -114,16 +128,16 @@ Combines the PageRank map + detected hotspots (`LARGE_FILE`, `LONG_FUNCTION`, `D
 
 ```bash
 # Inspect bridges, rules, skills, connected MCPs, and always-on token budget (<24KB/file, <20k tokens):
-./sophiacode harness status --dir /path/to/repo
+sophiacode harness status --dir /path/to/repo
 
 # Idempotently inject/update managed blocks in AGENTS.md, CLAUDE.md, and .cursorrules:
-./sophiacode harness sync --dir /path/to/repo --targets agents,claude,cursor
+sophiacode harness sync --dir /path/to/repo --targets agents,claude,cursor
 
 # Record a mechanical lesson in .agents/lessons.md:
-./sophiacode harness lesson --dir /path/to/repo --tag GO --cause "Unbounded body" --action "Wrap with http.MaxBytesReader"
+sophiacode harness lesson --dir /path/to/repo --tag GO --cause "Unbounded body" --action "Wrap with http.MaxBytesReader"
 
 # Register a project-scoped MCP server in .mcp.json:
-./sophiacode harness mcp add --dir /path/to/repo --name sqlite --command npx --args "-y,@modelcontextprotocol/server-sqlite"
+sophiacode harness mcp add --dir /path/to/repo --name sqlite --command npx --args "-y,@modelcontextprotocol/server-sqlite"
 ```
 
 ### 4. Start the local REST JSON + SSE API server
@@ -131,7 +145,7 @@ Combines the PageRank map + detected hotspots (`LARGE_FILE`, `LONG_FUNCTION`, `D
 Exposes the full control plane (ready for the upcoming Web UI) bound to `127.0.0.1`:
 
 ```bash
-./sophiacode serve --dir /path/to/repo --addr 127.0.0.1:4173
+sophiacode serve --dir /path/to/repo --addr 127.0.0.1:4173
 ```
 
 ---
@@ -155,6 +169,7 @@ Exposes the full control plane (ready for the upcoming Web UI) bound to `127.0.0
 ## Running Tests
 
 ```bash
+gofmt -l .
 go vet ./...
 go test -race -count=1 -v ./...
 ```
@@ -166,16 +181,29 @@ go test -race -count=1 -v ./...
 
 ---
 
+## Open Core & Licensing
+
+- **Open Source Local Engine ([MIT License](LICENSE)):** The entire local CLI, PageRank mapper, legacy-shielding discovery, harness/MCP manager, REST/SSE API, and upcoming embedded Web UI & local STDIO MCP server are permanently MIT-licensed.
+- **Optional Future Cloud/Team Services:** Any future hosted team features (such as managed Sophia Cloud AI via `ports.AIProvider` or multi-repo team memory sync) will live cleanly behind outbound adapter boundaries without restricting the local open-source tool.
+
+---
+
 ## Repository Structure
 
 ```text
 sophiaCode-go/
-├── .github/workflows/ci.yml              # GitHub Actions: go vet, go test -race, go build
-├── ARQUITETURA.md                        # Full product specification & 9-phase roadmap (PT-BR)
+├── .github/workflows/
+│   ├── ci.yml                            # gofmt, go vet, go test -race, go build
+│   └── release.yml                       # Tag-triggered v* cross-platform binaries + checksums
+├── docs/
+│   └── ARQUITETURA.md                    # Full product specification & 9-phase roadmap (PT-BR)
+├── CHANGELOG.md                          # Version history
+├── CONTRIBUTING.md                       # Hexagonal boundaries & PR guidelines
 ├── LICENSE                               # MIT License
 ├── README.md
-├── go.mod                                # Module sophiacode (go 1.24.0, 0 external deps)
-├── main.go                               # Composition root
+├── SECURITY.md                           # Vulnerability reporting & security invariants
+├── go.mod                                # github.com/DI3G0Amador/sophiacode-go (go 1.24.0, 0 external deps)
+├── main.go                               # Composition root (supports -ldflags -X main.version)
 └── internal/
     ├── core/
     │   ├── domain/                       # Pure entities (RepoGraph, Discovery, Harness, Spec)
@@ -205,4 +233,4 @@ sophiaCode-go/
 - [ ] **Phase 7:** Local STDIO MCP server (`sophiacode mcp`) & cross-harness `HANDOFF.md`
 - [ ] **Phase 8:** Mechanical Quality Gates (`sophiacode audit` with SHA-256 immutable shields) & Sophia Cloud AI adapter
 
-See [ARQUITETURA.md](ARQUITETURA.md) for the detailed Portuguese architecture spec.
+See [docs/ARQUITETURA.md](docs/ARQUITETURA.md) for the detailed Portuguese architecture specification, [CONTRIBUTING.md](CONTRIBUTING.md) to contribute, and [CHANGELOG.md](CHANGELOG.md) for release notes.

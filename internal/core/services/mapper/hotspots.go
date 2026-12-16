@@ -5,8 +5,8 @@ import (
 	"slices"
 	"sort"
 
-	"sophiacode/internal/core/domain"
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 // DetectHotspots scans parsed files and graph edges for legacy, complex, or high-coupling spots.

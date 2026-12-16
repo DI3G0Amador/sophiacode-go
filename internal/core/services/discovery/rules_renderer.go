@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"sophiacode/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
 )
 
 // RenderBusinessRules generates .agents/rules/business-rules.md from confirmed discovery context.

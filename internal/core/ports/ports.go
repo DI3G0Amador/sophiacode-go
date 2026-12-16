@@ -1,6 +1,6 @@
 package ports
 
-import "sophiacode/internal/core/domain"
+import "github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
 
 // LegacyMarker captures explicit warning or legacy markers found in comments.
 type LegacyMarker struct {

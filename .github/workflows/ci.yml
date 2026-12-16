@@ -9,7 +9,7 @@ on:
 
 jobs:
   test:
-    name: Vet, Test (-race), and Build
+    name: Format, Vet, Test (-race), and Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -19,6 +19,15 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+
+      - name: Check formatting (gofmt)
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
 
       - name: Vet
         run: go vet ./...

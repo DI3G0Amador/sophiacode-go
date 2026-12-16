@@ -45,13 +45,13 @@ const (
 
 // Symbol represents a function, method, type, interface, class, or exported constant.
 type Symbol struct {
-	Name     string     `json:"name"`
-	Kind     SymbolKind `json:"kind"`
-	Signature string    `json:"signature,omitempty"`
-	Line     int        `json:"line"`
-	EndLine  int        `json:"endLine,omitempty"`
-	Exported bool       `json:"exported"`
-	Calls    []string   `json:"calls,omitempty"`
+	Name      string     `json:"name"`
+	Kind      SymbolKind `json:"kind"`
+	Signature string     `json:"signature,omitempty"`
+	Line      int        `json:"line"`
+	EndLine   int        `json:"endLine,omitempty"`
+	Exported  bool       `json:"exported"`
+	Calls     []string   `json:"calls,omitempty"`
 }
 
 // Hotspot represents a potential legacy, complex, or high-coupling spot requiring review.

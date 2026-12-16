@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"sophiacode/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
 )
 
 const maxJSONBodyBytes int64 = 1 << 20 // 1 MiB

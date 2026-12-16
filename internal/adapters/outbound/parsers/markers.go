@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 type markerSpec struct {

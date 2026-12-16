@@ -9,8 +9,8 @@ import (
 	"os/signal"
 	"strings"
 
-	"sophiacode/internal/core/domain"
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 const (
@@ -72,7 +72,14 @@ func NewRouter(
 		prompter:    prompter,
 		out:         out,
 		errOut:      errOut,
-		version:     "0.2.0",
+		version:     "0.2.1",
+	}
+}
+
+// SetVersion overrides the version reported by `sophiacode version` and usage output.
+func (r *Router) SetVersion(v string) {
+	if trimmed := strings.TrimSpace(v); trimmed != "" {
+		r.version = trimmed
 	}
 }
 

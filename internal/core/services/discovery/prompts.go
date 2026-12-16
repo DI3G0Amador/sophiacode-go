@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"sophiacode/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
 )
 
 const discoverySystemPrompt = `Você é o arquiteto do SophiaCode analisando um repositório para configurar o harness de agentes de IA.

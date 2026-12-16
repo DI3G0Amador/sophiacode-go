@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"sophiacode/internal/core/domain"
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 var _ ports.SpecStore = (*LocalStore)(nil)

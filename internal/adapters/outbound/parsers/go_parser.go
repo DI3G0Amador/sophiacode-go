@@ -3,14 +3,14 @@ package parsers
 import (
 	"bytes"
 	"go/ast"
-	"go/printer"
 	goparser "go/parser"
+	"go/printer"
 	"go/token"
 	"path"
 	"strings"
 
-	"sophiacode/internal/core/domain"
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 var _ ports.LanguageParser = (*GoParser)(nil)

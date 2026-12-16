@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"sophiacode/internal/core/domain"
-	"sophiacode/internal/core/ports"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
 type fakeMapper struct {
@@ -237,7 +237,7 @@ func TestRouterExecute(t *testing.T) {
 			name:           "Version command",
 			args:           []string{"version"},
 			wantCode:       ExitOK,
-			wantOutContain: "SophiaCode v0.2.0",
+			wantOutContain: "SophiaCode v0.2.1",
 		},
 		{
 			name:     "Empty argument list",
@@ -460,6 +460,18 @@ func TestRouterServeCommand(t *testing.T) {
 		r := NewRouter(&fakeMapper{}, &fakeInitializer{}, &fakeHarness{}, fs, nil, &out, &errOut)
 		if code := r.Execute([]string{"serve"}); code != ExitErr {
 			t.Fatalf("expected ExitErr, got %d", code)
+		}
+	})
+
+	t.Run("SetVersion overrides reported version", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		r := NewRouter(&fakeMapper{}, &fakeInitializer{}, &fakeHarness{}, &fakeServer{}, nil, &out, &errOut)
+		r.SetVersion("1.2.3")
+		if code := r.Execute([]string{"version"}); code != ExitOK {
+			t.Fatalf("expected ExitOK, got %d", code)
+		}
+		if !strings.Contains(out.String(), "SophiaCode v1.2.3") {
+			t.Fatalf("expected version 1.2.3, got %q", out.String())
 		}
 	})
 }

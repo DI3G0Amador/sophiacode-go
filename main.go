@@ -4,19 +4,23 @@ import (
 	"context"
 	"os"
 
-	"sophiacode/internal/adapters/inbound/cli"
-	httpapi "sophiacode/internal/adapters/inbound/http"
-	"sophiacode/internal/adapters/outbound/ai"
-	"sophiacode/internal/adapters/outbound/fs"
-	"sophiacode/internal/adapters/outbound/mcpregistry"
-	"sophiacode/internal/adapters/outbound/parsers"
-	"sophiacode/internal/core/services/discovery"
-	"sophiacode/internal/core/services/harness"
-	"sophiacode/internal/core/services/mapper"
-	"sophiacode/internal/core/services/specs"
+	"github.com/DI3G0Amador/sophiacode-go/internal/adapters/inbound/cli"
+	httpapi "github.com/DI3G0Amador/sophiacode-go/internal/adapters/inbound/http"
+	"github.com/DI3G0Amador/sophiacode-go/internal/adapters/outbound/ai"
+	"github.com/DI3G0Amador/sophiacode-go/internal/adapters/outbound/fs"
+	"github.com/DI3G0Amador/sophiacode-go/internal/adapters/outbound/mcpregistry"
+	"github.com/DI3G0Amador/sophiacode-go/internal/adapters/outbound/parsers"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/services/discovery"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/services/harness"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/services/mapper"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/services/specs"
 )
 
+// version is overridden at build time via -ldflags="-X main.version=...".
+var version = "0.2.1"
+
 type apiServerRunner struct {
+	version    string
 	store      *fs.LocalStore
 	mapSvc     *mapper.MapService
 	initSvc    *discovery.Service
@@ -27,7 +31,7 @@ type apiServerRunner struct {
 func (a *apiServerRunner) Serve(ctx context.Context, rootDir, addr string) error {
 	srv := httpapi.NewServer(httpapi.Deps{
 		RootDir:        rootDir,
-		Version:        "0.2.0",
+		Version:        a.version,
 		Mapper:         a.mapSvc,
 		GraphLoader:    a.store,
 		HotspotUpdater: a.initSvc,
@@ -50,6 +54,7 @@ func main() {
 	specsSvc := specs.NewService(store)
 	prompter := cli.NewTerminalPrompter(os.Stdin, os.Stdout)
 	srvRunner := &apiServerRunner{
+		version:    version,
 		store:      store,
 		mapSvc:     mapSvc,
 		initSvc:    initSvc,
@@ -58,5 +63,6 @@ func main() {
 	}
 
 	router := cli.NewRouter(mapSvc, initSvc, harnessSvc, srvRunner, prompter, os.Stdout, os.Stderr)
+	router.SetVersion(version)
 	os.Exit(router.Execute(os.Args[1:]))
 }

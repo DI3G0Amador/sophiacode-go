@@ -1,6 +1,6 @@
 package ports
 
-import "sophiacode/internal/core/domain"
+import "github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
 
 // HarnessStore manages root bridge files, .agents/MAP.md, lessons.md, and skills/.
 type HarnessStore interface {

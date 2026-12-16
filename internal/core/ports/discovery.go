@@ -3,7 +3,7 @@ package ports
 import (
 	"context"
 
-	"sophiacode/internal/core/domain"
+	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
 )
 
 // AIRequest represents a prompt payload sent to a configured LLM provider.
