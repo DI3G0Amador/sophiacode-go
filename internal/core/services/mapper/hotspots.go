@@ -2,19 +2,32 @@ package mapper
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
 	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
-// DetectHotspots scans parsed files and graph edges for legacy, complex, or high-coupling spots.
+// DetectHotspots scans parsed files and graph edges for legacy, complex, or high-coupling spots using English messages.
 func DetectHotspots(
 	nodes map[string]*domain.FileNode,
 	edges []domain.Edge,
 	parsed map[string]ports.ParsedFile,
 ) []domain.Hotspot {
+	return DetectHotspotsWithLang(nodes, edges, parsed, domain.LangEN)
+}
+
+// DetectHotspotsWithLang scans parsed files and graph edges for legacy, complex, or high-coupling spots in the requested language.
+func DetectHotspotsWithLang(
+	nodes map[string]*domain.FileNode,
+	edges []domain.Edge,
+	parsed map[string]ports.ParsedFile,
+	lang domain.Lang,
+) []domain.Hotspot {
+	pt := lang.IsPT()
 	fanIn := make(map[string]int, len(nodes))
 	for _, e := range edges {
 		fanIn[e.To]++
@@ -25,19 +38,41 @@ func DetectHotspots(
 		if isGeneratedFile(filePath) {
 			continue
 		}
-		if node.Kind == domain.NodeKindCode {
-			if node.Lines > 800 {
+		if node.Kind != domain.NodeKindTest {
+			if reason, ok := isContractSurface(filePath, lang); ok {
+				if !slices.Contains(node.Tags, "tier2-contract") {
+					node.Tags = append(node.Tags, "tier2-contract")
+				}
 				hotspots = append(hotspots, domain.Hotspot{
 					FilePath: filePath,
-					Reason:   fmt.Sprintf("Arquivo muito grande (%d linhas)", node.Lines),
+					Reason:   reason,
+					Code:     "CONTRACT_SURFACE",
+					Severity: domain.SeverityMedium,
+					Status:   domain.HotspotPendingReview,
+				})
+			}
+		}
+		if node.Kind == domain.NodeKindCode {
+			if node.Lines > 800 {
+				reason := fmt.Sprintf("Very large file (%d lines)", node.Lines)
+				if pt {
+					reason = fmt.Sprintf("Arquivo muito grande (%d linhas)", node.Lines)
+				}
+				hotspots = append(hotspots, domain.Hotspot{
+					FilePath: filePath,
+					Reason:   reason,
 					Code:     "LARGE_FILE",
 					Severity: domain.SeverityHigh,
 					Status:   domain.HotspotPendingReview,
 				})
 			} else if node.Lines > 400 {
+				reason := fmt.Sprintf("Large file (%d lines)", node.Lines)
+				if pt {
+					reason = fmt.Sprintf("Arquivo grande (%d linhas)", node.Lines)
+				}
 				hotspots = append(hotspots, domain.Hotspot{
 					FilePath: filePath,
-					Reason:   fmt.Sprintf("Arquivo grande (%d linhas)", node.Lines),
+					Reason:   reason,
 					Code:     "LARGE_FILE",
 					Severity: domain.SeverityMedium,
 					Status:   domain.HotspotPendingReview,
@@ -47,17 +82,25 @@ func DetectHotspots(
 			fanOut := len(node.InternalDeps)
 			inDeg := fanIn[filePath]
 			if fanOut >= 15 || inDeg >= 15 {
+				reason := fmt.Sprintf("Very high coupling (fan-in=%d, fan-out=%d)", inDeg, fanOut)
+				if pt {
+					reason = fmt.Sprintf("Acoplamento muito alto (fan-in=%d, fan-out=%d)", inDeg, fanOut)
+				}
 				hotspots = append(hotspots, domain.Hotspot{
 					FilePath: filePath,
-					Reason:   fmt.Sprintf("Acoplamento muito alto (fan-in=%d, fan-out=%d)", inDeg, fanOut),
+					Reason:   reason,
 					Code:     "HIGH_COUPLING",
 					Severity: domain.SeverityHigh,
 					Status:   domain.HotspotPendingReview,
 				})
 			} else if fanOut >= 10 || inDeg >= 8 {
+				reason := fmt.Sprintf("High coupling (fan-in=%d, fan-out=%d)", inDeg, fanOut)
+				if pt {
+					reason = fmt.Sprintf("Acoplamento elevado (fan-in=%d, fan-out=%d)", inDeg, fanOut)
+				}
 				hotspots = append(hotspots, domain.Hotspot{
 					FilePath: filePath,
-					Reason:   fmt.Sprintf("Acoplamento elevado (fan-in=%d, fan-out=%d)", inDeg, fanOut),
+					Reason:   reason,
 					Code:     "HIGH_COUPLING",
 					Severity: domain.SeverityMedium,
 					Status:   domain.HotspotPendingReview,
@@ -69,21 +112,29 @@ func DetectHotspots(
 			if sym.EndLine > sym.Line {
 				span := sym.EndLine - sym.Line
 				if span > 150 {
+					reason := fmt.Sprintf("Very long function/block (%d lines)", span)
+					if pt {
+						reason = fmt.Sprintf("Função/bloco muito longo (%d linhas)", span)
+					}
 					hotspots = append(hotspots, domain.Hotspot{
 						FilePath: filePath,
 						Symbol:   sym.Name,
 						Line:     sym.Line,
-						Reason:   fmt.Sprintf("Função/bloco muito longo (%d linhas)", span),
+						Reason:   reason,
 						Code:     "LONG_FUNCTION",
 						Severity: domain.SeverityHigh,
 						Status:   domain.HotspotPendingReview,
 					})
 				} else if span > 80 {
+					reason := fmt.Sprintf("Long function/block (%d lines)", span)
+					if pt {
+						reason = fmt.Sprintf("Função/bloco longo (%d linhas)", span)
+					}
 					hotspots = append(hotspots, domain.Hotspot{
 						FilePath: filePath,
 						Symbol:   sym.Name,
 						Line:     sym.Line,
-						Reason:   fmt.Sprintf("Função/bloco longo (%d linhas)", span),
+						Reason:   reason,
 						Code:     "LONG_FUNCTION",
 						Severity: domain.SeverityMedium,
 						Status:   domain.HotspotPendingReview,
@@ -98,17 +149,25 @@ func DetectHotspots(
 		}
 
 		if pf.MaxNesting >= 7 {
+			reason := fmt.Sprintf("Very deep nesting (%d levels)", pf.MaxNesting)
+			if pt {
+				reason = fmt.Sprintf("Aninhamento muito profundo (%d níveis)", pf.MaxNesting)
+			}
 			hotspots = append(hotspots, domain.Hotspot{
 				FilePath: filePath,
-				Reason:   fmt.Sprintf("Aninhamento muito profundo (%d níveis)", pf.MaxNesting),
+				Reason:   reason,
 				Code:     "DEEP_NESTING",
 				Severity: domain.SeverityHigh,
 				Status:   domain.HotspotPendingReview,
 			})
 		} else if pf.MaxNesting >= 5 {
+			reason := fmt.Sprintf("Deep nesting (%d levels)", pf.MaxNesting)
+			if pt {
+				reason = fmt.Sprintf("Aninhamento profundo (%d níveis)", pf.MaxNesting)
+			}
 			hotspots = append(hotspots, domain.Hotspot{
 				FilePath: filePath,
-				Reason:   fmt.Sprintf("Aninhamento profundo (%d níveis)", pf.MaxNesting),
+				Reason:   reason,
 				Code:     "DEEP_NESTING",
 				Severity: domain.SeverityMedium,
 				Status:   domain.HotspotPendingReview,
@@ -116,15 +175,34 @@ func DetectHotspots(
 		}
 
 		for _, marker := range pf.Markers {
+			if marker.Kind == "DESTRUCTIVE_MIGRATION" {
+				reason := fmt.Sprintf("Destructive database/schema pattern (Tier 2): %s", marker.Text)
+				if pt {
+					reason = fmt.Sprintf("Padrão destrutivo de banco/schema (Tier 2): %s", marker.Text)
+				}
+				hotspots = append(hotspots, domain.Hotspot{
+					FilePath: filePath,
+					Line:     marker.Line,
+					Reason:   reason,
+					Code:     "DESTRUCTIVE_MIGRATION",
+					Severity: domain.SeverityHigh,
+					Status:   domain.HotspotPendingReview,
+				})
+				continue
+			}
 			sev := domain.SeverityMedium
 			switch marker.Kind {
 			case "HACK", "LEGACY", "DO NOT TOUCH", "WORKAROUND", "NÃO MEXER", "NAO MEXER":
 				sev = domain.SeverityHigh
 			}
+			reason := fmt.Sprintf("Marker %s: %s", marker.Kind, marker.Text)
+			if pt {
+				reason = fmt.Sprintf("Marcador %s: %s", marker.Kind, marker.Text)
+			}
 			hotspots = append(hotspots, domain.Hotspot{
 				FilePath: filePath,
 				Line:     marker.Line,
-				Reason:   fmt.Sprintf("Marcador %s: %s", marker.Kind, marker.Text),
+				Reason:   reason,
 				Code:     "LEGACY_MARKER",
 				Severity: sev,
 				Status:   domain.HotspotPendingReview,
@@ -147,6 +225,36 @@ func DetectHotspots(
 	})
 
 	return hotspots
+}
+
+func isContractSurface(relPath string, lang domain.Lang) (string, bool) {
+	pt := lang.IsPT()
+	lower := strings.ToLower(relPath)
+	base := path.Base(lower)
+	ext := path.Ext(lower)
+
+	if (strings.HasPrefix(lower, "ports/") || strings.Contains(lower, "/ports/")) &&
+		(ext == ".go" || ext == ".ts" || ext == ".tsx" || ext == ".py") {
+		if pt {
+			return "Superfície de contrato Tier 2 (ports/) — alterações exigem preservação de compatibilidade", true
+		}
+		return "Tier 2 contract surface (ports/) — changes require backward compatibility", true
+	}
+	if (strings.HasPrefix(lower, "migrations/") || strings.Contains(lower, "/migrations/")) &&
+		ext == ".sql" {
+		if pt {
+			return "Migration SQL Tier 2 (append-only) — nunca alterar histórico aplicado", true
+		}
+		return "Tier 2 SQL migration (append-only) — never modify applied history", true
+	}
+	switch base {
+	case "openapi.yaml", "openapi.yml", "openapi.json", "swagger.yaml", "swagger.json":
+		if pt {
+			return "Contrato público de API Tier 2 (OpenAPI/Swagger) — preservar compatibilidade", true
+		}
+		return "Tier 2 public API contract (OpenAPI/Swagger) — preserve compatibility", true
+	}
+	return "", false
 }
 
 func severityWeight(sev domain.HotspotSeverity) int {

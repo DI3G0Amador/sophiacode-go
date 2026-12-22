@@ -17,7 +17,7 @@ import (
 )
 
 // version is overridden at build time via -ldflags="-X main.version=...".
-var version = "0.2.1"
+var version = "0.2.2"
 
 type apiServerRunner struct {
 	version    string
@@ -51,6 +51,7 @@ func main() {
 	mapSvc := mapper.NewMapService(scanner, parsers.DefaultParsers(), store)
 	initSvc := discovery.NewService(mapSvc, store, store, store, aiFactory)
 	harnessSvc := harness.NewService(store, store, store, mcpReg)
+	initSvc.SetHarnessSyncer(harnessSvc)
 	specsSvc := specs.NewService(store)
 	prompter := cli.NewTerminalPrompter(os.Stdin, os.Stdout)
 	srvRunner := &apiServerRunner{

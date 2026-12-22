@@ -122,6 +122,7 @@ func (p *TypeScriptParser) Parse(relPath string, content []byte) (ports.ParsedFi
 		openBlocks = remaining
 	}
 
+	result.Markers = mergeMarkersByLine(result.Markers, scanCodeDangerPatterns(content))
 	return result, nil
 }
 

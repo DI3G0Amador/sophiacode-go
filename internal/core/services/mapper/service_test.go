@@ -299,3 +299,114 @@ func TestEntrypointsDunderGeneratedAndStackDeterminism(t *testing.T) {
 		}
 	}
 }
+
+func TestKotlinAndroidStackAndTier2Hotspots(t *testing.T) {
+	files := []string{
+		"settings.gradle.kts",
+		"app/build.gradle.kts",
+		"app/src/main/AndroidManifest.xml",
+		"app/src/main/java/AppDatabase.kt",
+		"internal/core/ports/store.go",
+		"migrations/001_init.sql",
+		"openapi.yaml",
+	}
+	stack := DetectStack(files, nil)
+	for _, want := range []string{"Kotlin", "Gradle", "Android"} {
+		if !slices.Contains(stack, want) {
+			t.Errorf("expected stack to include %q, got %v", want, stack)
+		}
+	}
+
+	nodes := map[string]*domain.FileNode{
+		"internal/core/ports/store.go":     {Path: "internal/core/ports/store.go", Language: "Go", Kind: domain.NodeKindCode, Lines: 30},
+		"migrations/001_init.sql":          {Path: "migrations/001_init.sql", Language: "SQL", Kind: domain.NodeKindCode, Lines: 20},
+		"openapi.yaml":                     {Path: "openapi.yaml", Language: "YAML", Kind: domain.NodeKindConfig, Lines: 100},
+		"app/src/main/java/AppDatabase.kt": {Path: "app/src/main/java/AppDatabase.kt", Language: "Kotlin", Kind: domain.NodeKindCode, Lines: 50},
+	}
+	parsed := map[string]ports.ParsedFile{
+		"app/src/main/java/AppDatabase.kt": {
+			Language: "Kotlin",
+			Lines:    50,
+			Markers:  []ports.LegacyMarker{{Line: 44, Kind: "DESTRUCTIVE_MIGRATION", Text: "fallbackToDestructiveMigration().build()"}},
+		},
+	}
+
+	hotspots := DetectHotspots(nodes, nil, parsed)
+
+	for _, contractFile := range []string{"internal/core/ports/store.go", "migrations/001_init.sql", "openapi.yaml"} {
+		if !slices.Contains(nodes[contractFile].Tags, "tier2-contract") {
+			t.Errorf("expected %s to have tier2-contract tag, got %v", contractFile, nodes[contractFile].Tags)
+		}
+		found := false
+		for _, h := range hotspots {
+			if h.FilePath == contractFile && h.Code == "CONTRACT_SURFACE" && h.Severity == domain.SeverityMedium {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("expected CONTRACT_SURFACE hotspot for %s, got %+v", contractFile, hotspots)
+		}
+	}
+
+	foundDestructive := false
+	for _, h := range hotspots {
+		if h.FilePath == "app/src/main/java/AppDatabase.kt" && h.Code == "DESTRUCTIVE_MIGRATION" && h.Severity == domain.SeverityHigh {
+			foundDestructive = true
+			break
+		}
+	}
+	if !foundDestructive {
+		t.Fatalf("expected high-severity DESTRUCTIVE_MIGRATION hotspot, got %+v", hotspots)
+	}
+}
+
+func TestResolveInternalDepsPython(t *testing.T) {
+	if ClassifyNodeKind("tests/test_billing.py") != domain.NodeKindTest || ClassifyNodeKind("billing_test.py") != domain.NodeKindTest {
+		t.Errorf("expected Python test files classified as NodeKindTest")
+	}
+	if !isEntrypoint("main.py") || !isEntrypoint("src/app.py") {
+		t.Errorf("expected main.py and src/app.py recognized as entrypoints")
+	}
+
+	nodes := map[string]*domain.FileNode{
+		"main.py": {
+			Path:     "main.py",
+			Language: "Python",
+			Kind:     domain.NodeKindCode,
+			Imports:  []string{"app.billing.service", "core.config"},
+		},
+		"app/billing/service.py": {
+			Path:     "app/billing/service.py",
+			Language: "Python",
+			Kind:     domain.NodeKindCode,
+			Imports:  []string{".helpers", "..shared"},
+		},
+		"app/billing/helpers.py": {
+			Path:     "app/billing/helpers.py",
+			Language: "Python",
+			Kind:     domain.NodeKindCode,
+		},
+		"app/shared/__init__.py": {
+			Path:     "app/shared/__init__.py",
+			Language: "Python",
+			Kind:     domain.NodeKindCode,
+		},
+		"src/core/config.py": {
+			Path:     "src/core/config.py",
+			Language: "Python",
+			Kind:     domain.NodeKindCode,
+		},
+	}
+
+	edges := ResolveInternalDeps(nodes, "")
+	wantEdges := []domain.Edge{
+		{From: "app/billing/service.py", To: "app/billing/helpers.py", Kind: "import"},
+		{From: "app/billing/service.py", To: "app/shared/__init__.py", Kind: "import"},
+		{From: "main.py", To: "app/billing/service.py", Kind: "import"},
+		{From: "main.py", To: "src/core/config.py", Kind: "import"},
+	}
+	if !slices.Equal(edges, wantEdges) {
+		t.Fatalf("Python edges mismatch:\ngot:  %+v\nwant: %+v", edges, wantEdges)
+	}
+}

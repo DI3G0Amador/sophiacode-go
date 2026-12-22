@@ -7,6 +7,7 @@ func DefaultParsers() []ports.LanguageParser {
 	return []ports.LanguageParser{
 		NewGoParser(),
 		NewTypeScriptParser(),
+		NewPythonParser(),
 		NewGenericParser(),
 	}
 }

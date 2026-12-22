@@ -45,6 +45,7 @@ func (p *GoParser) Parse(relPath string, content []byte) (ports.ParsedFile, erro
 	if err != nil {
 		// Graceful fallback on syntax errors so a broken file does not abort mapping.
 		result.Markers = scanLinesForMarkers(content)
+		result.Markers = mergeMarkersByLine(result.Markers, scanCodeDangerPatterns(content))
 		return result, nil
 	}
 
@@ -98,6 +99,7 @@ func (p *GoParser) Parse(relPath string, content []byte) (ports.ParsedFile, erro
 		}
 	}
 
+	result.Markers = mergeMarkersByLine(result.Markers, scanCodeDangerPatterns(content))
 	return result, nil
 }
 

@@ -45,12 +45,12 @@ O núcleo estrutural roda **100% local em Go (zero tokens)**. A inteligência ge
 
 ## 3. Arquitetura Hexagonal (`sophiaCode-go`)
 
-O `main.go` é apenas o *Composition Root* (injeta os adaptadores no núcleo e chama `os.Exit`). O núcleo `internal/core` é **puro**: desconhece terminal, disco, HTTP ou provedores externos.
+O `cmd/sophiacode/main.go` é apenas o *Composition Root* (injeta os adaptadores no núcleo e chama `os.Exit`). O núcleo `internal/core` é **puro**: desconhece terminal, disco, HTTP ou provedores externos.
 
 ```text
 sophiaCode-go/
 ├── go.mod                                    # Módulo Go (stdlib pura no núcleo e adaptadores base)
-├── main.go                                   # Composition Root mínimo
+├── cmd/sophiacode/main.go                    # Composition Root mínimo
 ├── ARQUITETURA.md                            # Especificação, arquitetura e mapa de desenvolvimento
 └── internal/
     ├── core/                                 # ⬢ HEXÁGONO CENTRAL (Go puro)
@@ -88,12 +88,12 @@ Na Fase 4 a API REST/SSE (`sophiacode serve`) fica pronta no mesmo núcleo hexag
 
 ## 5. Mapa de Desenvolvimento (Ordem de Ataque)
 
-- [x] **Fase 0 — Fundação Hexagonal & CLI Router:** `domain`, `ports`, `cli/router.go` (exit codes `0/1/2`), `main.go` e testes table-driven.
+- [x] **Fase 0 — Fundação Hexagonal & CLI Router:** `domain`, `ports`, `cli/router.go` (exit codes `0/1/2`), `cmd/sophiacode/main.go` e testes table-driven.
 - [x] **Fase 1 — Mapeamento Inteligente (`sophiacode map`):** scanner `.gitignore`, parsers Go (`go/ast`) + TS/JS + fallback genérico, grafo de dependências internas (incluindo resolução ESM `.js` → `.ts`), PageRank com boost contextual ($10\times$) e penalidade de testes/internos ($0.1\times$), detector de hotspots legados, preservação de anotações entre execuções e renderização de `.agents/MAP.md` com Token Budgeter.
 - [x] **Fase 2 — Interrogatório de Lacunas & Blindagem de Legado (`sophiacode init`):** adaptador BYOK (`ports.AIProvider`), entrevista interativa sobre lacunas e hotspots legados, gravação de tags no grafo e geração de `.agents/rules/protected-legacy.md` e `business-rules.md`.
-- [x] **Fase 3 — Gerenciador Universal de Harness & Registro de MCPs (`sophiacode harness`):** gestão completa de `.agents/` (`rules/`, `skills/`, `lessons.md`), pontes idempotentes (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`), medidor de orçamento *always-on* e detecção de MCPs.
+- [x] **Fase 3 — Gerenciador Universal de Harness & Registro de MCPs (`sophiacode harness`):** gestão completa de `.agents/` (`rules/`, `skills/`, `lessons.md`), pontes idempotentes (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`), medidor de orçamento *always-on*, detecção de MCPs e instalação automática sob demanda da skill `delivery-validation` (Review Tiering 0/1/2, Contrato de Preservação, Production Safety e Recibo de Entrega). *(Futuro: template condicional `ui-identity.md` para stacks frontend.)*
 - [x] **Fase 4 — Servidor API Local (`sophiacode serve`):** API REST JSON + SSE expondo mapa, hotspots, harness, MCPs, specs e tasks para consumo do front.
-- [ ] **Fase 5 — Gerador de Tasks & Subtasks (`sophiacode task`):** sugestão e quebra vertical de features/alterações em specs/tasks/subtasks com arquivos-alvo em `.agents/specs/active/`.
+- [ ] **Fase 5 — Gerador de Tasks & Subtasks (`sophiacode task`):** sugestão e quebra vertical de features/alterações em specs/tasks/subtasks com arquivos-alvo em `.agents/specs/active/`, incluindo `RiskTier` (`tier0` / `tier1` / `tier2`), `PreservationNotes` por task e orientação de reuso de componentes UI quando a stack for frontend.
 - [ ] **Fase 6 — Web UI ("OneDrive dos Agents" + Kanban):** frontend embutido com `go:embed` em `sophiacode ui`.
 - [ ] **Fase 7 — MCP Local (`sophiacode mcp`) + Memória Viva (`HANDOFF.md`):** exposição das ferramentas do Core via STDIO MCP e continuidade entre harnesses.
-- [ ] **Fase 8 — Quality Gates (`sophiacode audit`) + Sophia Cloud AI:** bloqueio por hash SHA-256 em legado protegido, validação de budget/specs/anti-skip e adaptador `CloudProvider`.
+- [ ] **Fase 8 — Quality Gates (`sophiacode audit`) + Sophia Cloud AI:** 4 guardas mecânicos determinísticos por stack (`Anti-Skip Guard`, `Preservation Guard` com hashes SHA-256 em legado protegido + `migrations/` append-only + alerta Tier 2 em `ports/`, `UI Component Reuse Guard`, `Context Budget`), flag `--bench` com micro-benchmarks (`P50/P90/P99`, memória) e bundle budget, além do adaptador `CloudProvider`.

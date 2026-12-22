@@ -196,13 +196,18 @@ func TestSyncIdempotentPreservesCustomContent(t *testing.T) {
 	if _, ok := rs.files["workflow.md"]; !ok {
 		t.Fatal("expected workflow.md rule to be created")
 	}
+	if _, ok := hs.skills["delivery-validation"]; !ok {
+		t.Fatal("expected delivery-validation skill to be installed on sync")
+	}
 	if !status.HasLessons || len(status.MCPs) != 1 {
 		t.Fatalf("unexpected status after sync: %+v", status)
 	}
+	tokensBeforeSkillEdit := status.Budget.AlwaysOnTokens
 
-	// Edit workflow.md manually and run Sync a second time — edits must be preserved and block not duplicated.
+	// Edit workflow.md and delivery-validation skill manually and run Sync a second time — edits must be preserved and block not duplicated.
 	rs.files["workflow.md"] = "# Custom Workflow\n"
-	_, err = svc.Sync(domain.HarnessSyncOptions{
+	hs.skills["delivery-validation"] = "# Custom Delivery Validation\n" + strings.Repeat("x", 4000)
+	status2, err := svc.Sync(domain.HarnessSyncOptions{
 		RootDir:       "erp-core",
 		EnsureLessons: true,
 	})
@@ -211,6 +216,13 @@ func TestSyncIdempotentPreservesCustomContent(t *testing.T) {
 	}
 	if rs.files["workflow.md"] != "# Custom Workflow\n" {
 		t.Errorf("Sync 2 overwrote user-edited workflow.md")
+	}
+	if !strings.HasPrefix(hs.skills["delivery-validation"], "# Custom Delivery Validation\n") {
+		t.Errorf("Sync 2 overwrote user-edited delivery-validation skill")
+	}
+	// Skills are on-demand and must not inflate AlwaysOnTokens (only workflow.md shrunk slightly).
+	if status2.Budget.AlwaysOnTokens > tokensBeforeSkillEdit {
+		t.Errorf("expected on-demand skill edit not to increase AlwaysOnTokens (%d > %d)", status2.Budget.AlwaysOnTokens, tokensBeforeSkillEdit)
 	}
 	if strings.Count(hs.rootFiles["CLAUDE.md"], ManagedStartMarker) != 1 {
 		t.Errorf("Sync 2 duplicated managed block in CLAUDE.md")
@@ -306,5 +318,31 @@ func TestRuleSkillLessonsAndConfigCRUD(t *testing.T) {
 	gotCfg, err := svc.GetConfig("demo")
 	if err != nil || gotCfg.OutOfScope != "Frontend" {
 		t.Fatalf("GetConfig failed: %+v err=%v", gotCfg, err)
+	}
+}
+
+func TestTemplatesEnglishDefaultAndPortugueseMode(t *testing.T) {
+	enCfg := &domain.ProjectConfig{ProjectName: "demo-en", Lang: "en", Purpose: "CLI Tool"}
+	enBridge := RenderBridgeBlock(domain.HarnessAgents, enCfg, []string{"workflow.md"})
+	if !strings.Contains(enBridge, "Mandatory Reading Order") {
+		t.Errorf("expected English bridge block, got:\n%s", enBridge)
+	}
+	if !strings.Contains(DefaultLessonsTemplate("demo-en"), "Lessons Learned") {
+		t.Errorf("expected English lessons template")
+	}
+	if !strings.Contains(DefaultWorkflowRuleTemplate("demo-en"), "Operational Workflow") {
+		t.Errorf("expected English workflow template")
+	}
+
+	ptCfg := &domain.ProjectConfig{ProjectName: "demo-pt", Lang: "pt", Purpose: "Ferramenta CLI"}
+	ptBridge := RenderBridgeBlock(domain.HarnessAgents, ptCfg, []string{"workflow.md"})
+	if !strings.Contains(ptBridge, "Ordem Obrigatória de Leitura") {
+		t.Errorf("expected Portuguese bridge block, got:\n%s", ptBridge)
+	}
+	if !strings.Contains(DefaultLessonsTemplateWithLang("demo-pt", domain.LangPT), "Lições Aprendidas") {
+		t.Errorf("expected Portuguese lessons template")
+	}
+	if !strings.Contains(DefaultWorkflowRuleTemplateWithLang("demo-pt", domain.LangPT), "Fluxo Operacional") {
+		t.Errorf("expected Portuguese workflow template")
 	}
 }

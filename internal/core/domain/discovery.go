@@ -21,6 +21,7 @@ type QAEntry struct {
 type ProjectConfig struct {
 	SchemaVersion   string    `json:"schemaVersion"`
 	ProjectName     string    `json:"projectName"`
+	Lang            string    `json:"lang,omitempty"`
 	Purpose         string    `json:"purpose"`
 	OutOfScope      string    `json:"outOfScope,omitempty"`
 	AI              AIConfig  `json:"ai"`
@@ -73,6 +74,9 @@ type InitOptions struct {
 	MaxHotspots    int
 	Provider       string
 	Model          string
+	Lang           string
+	Targets        []HarnessTarget
+	NoSync         bool
 	NoAI           bool
 	NonInteractive bool
 	Force          bool
@@ -82,6 +86,7 @@ type InitOptions struct {
 type InitResult struct {
 	Config         *ProjectConfig
 	MapResult      *MapResult
+	HarnessStatus  *HarnessStatus
 	UsedAI         bool
 	AIWarning      string
 	ProtectedCount int

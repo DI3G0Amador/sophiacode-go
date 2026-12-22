@@ -4,6 +4,23 @@ All notable changes to **SophiaCode (Go Edition)** will be documented in this fi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-21
+
+### Added
+- **1-step onboarding (`sophiacode init`):** Automatically syncs root bridges (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`), `.agents/lessons.md`, `.agents/rules/workflow.md`, and `.agents/skills/delivery-validation/SKILL.md` after discovery (opt out with `--no-sync`, filter with `--targets`), printing a concise next-steps summary.
+- **English default & `--lang en|pt` (`SOPHIA_LANG`):** Aligned CLI output, hotspot reasons, interactive prompts, and generated `.agents/` templates to English by default with full Portuguese support via `--lang pt` or `SOPHIA_LANG=pt` (persisted in `.sophiacode/config.json`).
+- **Python parser & internal import resolution:** Added pure-Go `PythonParser` (`Supports` `.py`, top-level `def`/`async def`/`class`, docstring skipping, indentation nesting, relative & package imports, legacy & destructive patterns) plus Python dependency resolution, `test_*.py` / `*_test.py` classification, and `main.py`/`app.py` entrypoint recognition.
+- **1-line cross-platform installers:** Added SHA-256-verified `scripts/install.sh` (Linux/macOS) and `scripts/install.ps1` (Windows PowerShell) for zero-Go installation from GitHub Releases.
+- **Visual README examples & benchmark table:** Added real `sophiacode map --dry-run` and `sophiacode harness status` output snippets plus native Go benchmark numbers (`BenchmarkComputePageRank`, `BenchmarkMapRepoInMemory`).
+- Default on-demand `.agents/skills/delivery-validation/SKILL.md` installed during `sophiacode harness sync` (Review Tiering 0/1/2, Preservation Contract, Production Safety Gate, Delivery Receipt) without increasing the always-on token budget; updated `workflow.md` template with Review Tiering guidance.
+- `Kotlin`, `Gradle`, and `Android` stack detection in `DetectStack`, plus `.kt`/`.kts`/`.gradle`/`.xml` language labels in `GenericParser`.
+- Tier-2 hotspot detection: `CONTRACT_SURFACE` (with `tier2-contract` node tag) for `ports/`, `migrations/*.sql`, and OpenAPI/Swagger contracts, plus `DESTRUCTIVE_MIGRATION` (high severity) for destructive Room/SQL patterns (`fallbackToDestructiveMigration(`, `DROP TABLE`).
+- Native Go benchmarks (`BenchmarkComputePageRank` and `BenchmarkMapRepoInMemory`) in `internal/core/services/mapper/benchmark_test.go`.
+- Updated `docs/ARQUITETURA.md` roadmap for Phase 5 (`RiskTier`, `PreservationNotes`) and Phase 8 (`Anti-Skip`, `Preservation`, `UI Component Reuse`, `Context Budget` guards, `--bench` P50/P90/P99 & bundle budget).
+
+### Changed
+- Moved CLI entrypoint from root `main.go` to `cmd/sophiacode/main.go` so `go install github.com/DI3G0Amador/sophiacode-go/cmd/sophiacode@latest` installs a binary named `sophiacode` (updated `.github/workflows/release.yml`, `README.md`, and `docs/ARQUITETURA.md`).
+
 ## [0.2.1] - 2026-12-15
 
 ### Added

@@ -196,3 +196,116 @@ export const BlueprintBackground: React.FC = () => {
 		t.Fatalf("expected only top-level symbol BlueprintBackground, got %+v", parsed.Symbols)
 	}
 }
+
+func TestKotlinAndDestructiveMigrationDetection(t *testing.T) {
+	p := NewGenericParser()
+
+	ktSrc := "package com.demo.db\nval db = builder.fallbackToDestructiveMigration().build()\n"
+	parsedKT, err := p.Parse("app/src/main/java/AppDatabase.kt", []byte(ktSrc))
+	if err != nil {
+		t.Fatalf("Parse Kotlin failed: %v", err)
+	}
+	if parsedKT.Language != "Kotlin" {
+		t.Errorf("got language %q, want Kotlin", parsedKT.Language)
+	}
+	if len(parsedKT.Markers) != 1 || parsedKT.Markers[0].Kind != "DESTRUCTIVE_MIGRATION" || parsedKT.Markers[0].Line != 2 {
+		t.Fatalf("expected DESTRUCTIVE_MIGRATION marker on line 2, got %+v", parsedKT.Markers)
+	}
+
+	sqlSrc := "DROP TABLE users;\n"
+	parsedSQL, err := p.Parse("migrations/002_reset.sql", []byte(sqlSrc))
+	if err != nil {
+		t.Fatalf("Parse SQL failed: %v", err)
+	}
+	if len(parsedSQL.Markers) != 1 || parsedSQL.Markers[0].Kind != "DESTRUCTIVE_MIGRATION" {
+		t.Fatalf("expected DESTRUCTIVE_MIGRATION marker in SQL, got %+v", parsedSQL.Markers)
+	}
+}
+
+func TestPythonParser(t *testing.T) {
+	src := `import os, pkg.utils as utils
+from app.core import config
+from . import helpers, models
+from ..shared.auth import verify
+
+"""
+def fake_in_docstring():
+    pass
+# LEGACY: ignored inside docstring
+"""
+
+class InvoiceService:
+    def run(self):
+        return True
+
+# LEGACY: keep exact rounding behavior
+async def process_invoice(items):
+    if items:
+        for item in items:
+            if item:
+                while True:
+                    try:
+                        break
+                    except Exception:
+                        pass
+    query = "DROP TABLE temp_invoices"
+    return query
+
+def _internal_helper():
+    return None
+`
+	p := NewPythonParser()
+	if !p.Supports("app/billing/service.py") {
+		t.Fatal("expected PythonParser to support .py files")
+	}
+	if p.Supports("app/billing/service.go") {
+		t.Fatal("expected PythonParser not to support .go files")
+	}
+
+	parsed, err := p.Parse("app/billing/service.py", []byte(src))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	if parsed.Language != "Python" {
+		t.Errorf("got language %q, want Python", parsed.Language)
+	}
+
+	for _, wantImp := range []string{"os", "pkg.utils", "app.core", ".helpers", ".models", "..shared.auth"} {
+		if !slices.Contains(parsed.Imports, wantImp) {
+			t.Errorf("missing import %q in %v", wantImp, parsed.Imports)
+		}
+	}
+
+	found := make(map[string]domain.Symbol)
+	for _, s := range parsed.Symbols {
+		found[s.Name] = s
+	}
+	if _, ok := found["fake_in_docstring"]; ok {
+		t.Errorf("docstring function should be ignored, got symbols: %+v", parsed.Symbols)
+	}
+	if cls, ok := found["InvoiceService"]; !ok || cls.Kind != domain.SymbolKindClass || !cls.Exported || cls.EndLine <= cls.Line {
+		t.Errorf("unexpected InvoiceService symbol: %+v (all=%+v)", cls, parsed.Symbols)
+	}
+	if fn, ok := found["process_invoice"]; !ok || fn.Kind != domain.SymbolKindFunc || !fn.Exported || fn.EndLine <= fn.Line {
+		t.Errorf("unexpected process_invoice symbol: %+v (all=%+v)", fn, parsed.Symbols)
+	}
+	if priv, ok := found["_internal_helper"]; !ok || priv.Exported {
+		t.Errorf("expected _internal_helper to be unexported, got %+v", priv)
+	}
+	if parsed.MaxNesting < 5 {
+		t.Errorf("expected MaxNesting >= 5, got %d", parsed.MaxNesting)
+	}
+
+	var hasLegacy, hasDestructive bool
+	for _, m := range parsed.Markers {
+		if m.Kind == "LEGACY" {
+			hasLegacy = true
+		}
+		if m.Kind == "DESTRUCTIVE_MIGRATION" {
+			hasDestructive = true
+		}
+	}
+	if !hasLegacy || !hasDestructive {
+		t.Errorf("expected LEGACY and DESTRUCTIVE_MIGRATION markers, got %+v", parsed.Markers)
+	}
+}

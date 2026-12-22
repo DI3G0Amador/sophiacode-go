@@ -22,23 +22,39 @@ func EstimateTokens(text string) int {
 	return tokens
 }
 
-// RenderMarkdownMap renders a token-budgeted .agents/MAP.md ranked by PageRank.
+// RenderMarkdownMap renders a token-budgeted .agents/MAP.md ranked by PageRank in English.
 func RenderMarkdownMap(graph *domain.RepoGraph, budget int) (string, int, int, int) {
+	return RenderMarkdownMapWithLang(graph, budget, domain.LangEN)
+}
+
+// RenderMarkdownMapWithLang renders a token-budgeted .agents/MAP.md ranked by PageRank in the requested language.
+func RenderMarkdownMapWithLang(graph *domain.RepoGraph, budget int, lang domain.Lang) (string, int, int, int) {
 	if budget <= 0 {
 		budget = defaultTokenBudget
 	}
+	pt := lang.IsPT()
 
 	var b strings.Builder
-	stackStr := "Não detectada"
+	stackStr := "Not detected"
+	if pt {
+		stackStr = "Não detectada"
+	}
 	if len(graph.DetectedStack) > 0 {
 		stackStr = strings.Join(graph.DetectedStack, ", ")
 	}
 
 	fmt.Fprintf(&b, "# SophiaCode Macro Map — %s\n\n", graph.RootName)
-	fmt.Fprintf(&b, "> **Diretriz para Agentes:** Leia este mapa antes de abrir arquivos. Use os caminhos, símbolos e dependências abaixo para atuar diretamente nos pontos relevantes sem varreduras cegas.\n\n")
-	fmt.Fprintf(&b, "- **Stack:** %s\n", stackStr)
-	fmt.Fprintf(&b, "- **Arquivos mapeados:** %d | **Arestas internas:** %d | **Hotspots:** %d\n", graph.TotalFiles, len(graph.Edges), len(graph.Hotspots))
-	fmt.Fprintf(&b, "- **Orçamento alvo:** %d tokens\n\n", budget)
+	if pt {
+		fmt.Fprintf(&b, "> **Diretriz para Agentes:** Leia este mapa antes de abrir arquivos. Use os caminhos, símbolos e dependências abaixo para atuar diretamente nos pontos relevantes sem varreduras cegas.\n\n")
+		fmt.Fprintf(&b, "- **Stack:** %s\n", stackStr)
+		fmt.Fprintf(&b, "- **Arquivos mapeados:** %d | **Arestas internas:** %d | **Hotspots:** %d\n", graph.TotalFiles, len(graph.Edges), len(graph.Hotspots))
+		fmt.Fprintf(&b, "- **Orçamento alvo:** %d tokens\n\n", budget)
+	} else {
+		fmt.Fprintf(&b, "> **Agent Directive:** Read this map before opening files. Use the paths, symbols, and dependencies below to jump straight to relevant code without blind scanning.\n\n")
+		fmt.Fprintf(&b, "- **Stack:** %s\n", stackStr)
+		fmt.Fprintf(&b, "- **Mapped files:** %d | **Internal edges:** %d | **Hotspots:** %d\n", graph.TotalFiles, len(graph.Edges), len(graph.Hotspots))
+		fmt.Fprintf(&b, "- **Target budget:** %d tokens\n\n", budget)
+	}
 
 	// Always prioritize protected business rules before ranked files.
 	var protected []domain.Hotspot
@@ -53,7 +69,11 @@ func RenderMarkdownMap(graph *domain.RepoGraph, budget int) (string, int, int, i
 	}
 
 	if len(protected) > 0 {
-		b.WriteString("## Regras de Negócio Protegidas (NÃO ALTERAR SEM AUTORIZAÇÃO)\n\n")
+		if pt {
+			b.WriteString("## Regras de Negócio Protegidas (NÃO ALTERAR SEM AUTORIZAÇÃO)\n\n")
+		} else {
+			b.WriteString("## Protected Business Rules (DO NOT MODIFY WITHOUT AUTHORIZATION)\n\n")
+		}
 		for _, h := range protected {
 			lineInfo := ""
 			if h.Line > 0 {
@@ -79,12 +99,16 @@ func RenderMarkdownMap(graph *domain.RepoGraph, budget int) (string, int, int, i
 		return nodes[i].Path < nodes[j].Path
 	})
 
-	b.WriteString("## Mapa Ranqueado do Repositório (PageRank)\n\n")
+	if pt {
+		b.WriteString("## Mapa Ranqueado do Repositório (PageRank)\n\n")
+	} else {
+		b.WriteString("## Ranked Repository Map (PageRank)\n\n")
+	}
 	included := 0
 	omitted := 0
 
 	for _, node := range nodes {
-		entry := formatFileEntry(node)
+		entry := formatFileEntry(node, pt)
 		if included > 0 && EstimateTokens(b.String()+entry) > budget {
 			omitted++
 			continue
@@ -94,7 +118,11 @@ func RenderMarkdownMap(graph *domain.RepoGraph, budget int) (string, int, int, i
 	}
 
 	if omitted > 0 {
-		fmt.Fprintf(&b, "\n> _%d arquivos de menor prioridade omitidos para respeitar o orçamento de %d tokens (consulte `.sophiacode/graph.json` para o grafo completo)._\n", omitted, budget)
+		if pt {
+			fmt.Fprintf(&b, "\n> _%d arquivos de menor prioridade omitidos para respeitar o orçamento de %d tokens (consulte `.sophiacode/graph.json` para o grafo completo)._\n", omitted, budget)
+		} else {
+			fmt.Fprintf(&b, "\n> _%d lower-priority files omitted to fit the %d-token budget (see `.sophiacode/graph.json` for the full graph)._\n", omitted, budget)
+		}
 	}
 
 	if len(pending) > 0 {
@@ -103,7 +131,11 @@ func RenderMarkdownMap(graph *domain.RepoGraph, budget int) (string, int, int, i
 			limit = 10
 		}
 		var hs strings.Builder
-		hs.WriteString("\n## Hotspots Pendentes de Revisão\n\n")
+		if pt {
+			hs.WriteString("\n## Hotspots Pendentes de Revisão\n\n")
+		} else {
+			hs.WriteString("\n## Hotspots Pending Review\n\n")
+		}
 		for i := 0; i < limit; i++ {
 			h := pending[i]
 			loc := h.FilePath
@@ -121,7 +153,7 @@ func RenderMarkdownMap(graph *domain.RepoGraph, budget int) (string, int, int, i
 	return out, EstimateTokens(out), included, omitted
 }
 
-func formatFileEntry(node *domain.FileNode) string {
+func formatFileEntry(node *domain.FileNode, pt bool) string {
 	var b strings.Builder
 	tags := ""
 	if len(node.Tags) > 0 {
@@ -144,7 +176,11 @@ func formatFileEntry(node *domain.FileNode) string {
 		if len(syms) > 8 {
 			syms = append(syms[:8], fmt.Sprintf("+%d", len(syms)-8))
 		}
-		fmt.Fprintf(&b, "  - Símbolos: %s\n", strings.Join(syms, ", "))
+		label := "Symbols"
+		if pt {
+			label = "Símbolos"
+		}
+		fmt.Fprintf(&b, "  - %s: %s\n", label, strings.Join(syms, ", "))
 	}
 
 	if len(node.InternalDeps) > 0 {
@@ -152,7 +188,11 @@ func formatFileEntry(node *domain.FileNode) string {
 		if len(deps) > 6 {
 			deps = append(deps[:6], fmt.Sprintf("+%d", len(deps)-6))
 		}
-		fmt.Fprintf(&b, "  - Depende de: %s\n", strings.Join(deps, ", "))
+		label := "Depends on"
+		if pt {
+			label = "Depende de"
+		}
+		fmt.Fprintf(&b, "  - %s: %s\n", label, strings.Join(deps, ", "))
 	}
 
 	return b.String()

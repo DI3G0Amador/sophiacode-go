@@ -121,6 +121,8 @@ func isEntrypoint(relPath string) bool {
 	lower := strings.ToLower(relPath)
 	switch lower {
 	case "main.go",
+		"main.py", "app.py", "manage.py", "wsgi.py", "asgi.py",
+		"src/main.py", "src/app.py",
 		"index.ts", "index.tsx", "index.js", "index.jsx",
 		"src/index.ts", "src/index.tsx", "src/index.js", "src/index.jsx",
 		"src/main.ts", "src/main.tsx", "src/main.js", "src/main.jsx":

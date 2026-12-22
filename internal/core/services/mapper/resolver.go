@@ -30,10 +30,14 @@ func DetectStack(files []string, readFile func(string) ([]byte, error)) []string
 	hasTS := false
 	hasJS := false
 	hasPy := false
+	hasKotlin := false
+	hasGradle := false
+	hasAndroid := false
 
 	for _, f := range files {
 		fileSet[f] = true
 		lower := strings.ToLower(f)
+		base := path.Base(lower)
 		switch {
 		case strings.HasSuffix(lower, ".go"):
 			hasGo = true
@@ -43,6 +47,14 @@ func DetectStack(files []string, readFile func(string) ([]byte, error)) []string
 			hasJS = true
 		case strings.HasSuffix(lower, ".py"):
 			hasPy = true
+		case strings.HasSuffix(lower, ".kt"):
+			hasKotlin = true
+		}
+		if base == "build.gradle" || base == "build.gradle.kts" || base == "settings.gradle" || base == "settings.gradle.kts" {
+			hasGradle = true
+		}
+		if base == "androidmanifest.xml" {
+			hasAndroid = true
 		}
 	}
 
@@ -66,6 +78,15 @@ func DetectStack(files []string, readFile func(string) ([]byte, error)) []string
 	}
 	if fileSet["pyproject.toml"] || fileSet["requirements.txt"] || hasPy {
 		add("Python")
+	}
+	if hasKotlin {
+		add("Kotlin")
+	}
+	if hasGradle {
+		add("Gradle")
+	}
+	if hasAndroid {
+		add("Android")
 	}
 	if fileSet["Dockerfile"] {
 		add("Docker")
@@ -127,6 +148,8 @@ func ClassifyNodeKind(relPath string) domain.NodeKind {
 	base := path.Base(lower)
 
 	if strings.HasSuffix(lower, "_test.go") ||
+		(strings.HasPrefix(base, "test_") && strings.HasSuffix(base, ".py")) ||
+		strings.HasSuffix(base, "_test.py") ||
 		strings.Contains(lower, ".test.") ||
 		strings.Contains(lower, ".spec.") ||
 		strings.HasPrefix(lower, "tests/") ||
@@ -194,6 +217,10 @@ func ResolveInternalDeps(nodes map[string]*domain.FileNode, goModulePath string)
 						depSet[target] = true
 					}
 				}
+			case "Python":
+				if target := resolvePythonImport(fromPath, imp, nodes); target != "" && target != fromPath {
+					depSet[target] = true
+				}
 			}
 		}
 
@@ -260,6 +287,51 @@ func resolveTSRelativeImport(fromPath, imp string, nodes map[string]*domain.File
 		joined+"/index.js",
 		joined+"/index.jsx",
 	)
+
+	for _, c := range candidates {
+		if _, ok := nodes[c]; ok {
+			return c
+		}
+	}
+	return ""
+}
+
+func resolvePythonImport(fromPath, imp string, nodes map[string]*domain.FileNode) string {
+	imp = strings.TrimSpace(imp)
+	if imp == "" {
+		return ""
+	}
+
+	var candidates []string
+	if strings.HasPrefix(imp, ".") {
+		dots := 0
+		for dots < len(imp) && imp[dots] == '.' {
+			dots++
+		}
+		rest := strings.TrimPrefix(imp[dots:], ".")
+		baseDir := path.Dir(fromPath)
+		for i := 1; i < dots; i++ {
+			baseDir = path.Dir(baseDir)
+		}
+		relMod := strings.ReplaceAll(rest, ".", "/")
+		joined := baseDir
+		if relMod != "" {
+			joined = path.Clean(path.Join(baseDir, relMod))
+		} else {
+			joined = path.Clean(baseDir)
+		}
+		if joined != "" && joined != "." && !strings.HasPrefix(joined, "../") {
+			candidates = append(candidates, joined+".py", joined+"/__init__.py")
+		}
+	} else {
+		modPath := strings.ReplaceAll(imp, ".", "/")
+		candidates = append(candidates,
+			modPath+".py",
+			modPath+"/__init__.py",
+			"src/"+modPath+".py",
+			"src/"+modPath+"/__init__.py",
+		)
+	}
 
 	for _, c := range candidates {
 		if _, ok := nodes[c]; ok {

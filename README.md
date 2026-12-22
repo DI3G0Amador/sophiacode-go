@@ -13,22 +13,38 @@ SophiaCode **does not replace** Claude Code, Codex, Cursor, Antigravity, or Open
 
 ## Install in 1 Command
 
-### Option 1: Go toolchain (`go install`)
+### Option 1: 1-line installer (no Go required)
+
+**Linux / macOS:**
 
 ```bash
-go install github.com/DI3G0Amador/sophiacode-go@latest
+curl -fsSL https://raw.githubusercontent.com/DI3G0Amador/sophiacode-go/main/scripts/install.sh | sh
 ```
 
-### Option 2: Pre-built binaries (no Go required)
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/DI3G0Amador/sophiacode-go/main/scripts/install.ps1 | iex
+```
+
+Both scripts verify SHA-256 against `checksums.txt` before installing.
+
+### Option 2: Go toolchain (`go install`)
+
+```bash
+go install github.com/DI3G0Amador/sophiacode-go/cmd/sophiacode@latest
+```
+
+### Option 3: Pre-built archives
 
 Download the static archive for **Linux**, **macOS**, or **Windows** (`amd64` / `arm64`) plus `checksums.txt` from [GitHub Releases](https://github.com/DI3G0Amador/sophiacode-go/releases).
 
-### Option 3: Build from source
+### Option 4: Build from source
 
 ```bash
 git clone https://github.com/DI3G0Amador/sophiacode-go.git
 cd sophiacode-go
-go build -o sophiacode .
+go build -o sophiacode ./cmd/sophiacode
 ```
 
 ---
@@ -81,7 +97,7 @@ flowchart TB
 
     subgraph Outbound["Outbound Adapters (Driven)"]
         FS["LocalScanner & LocalStore (.gitignore, .agents/, .sophiacode/)"]
-        PARSE["Language Parsers (go/ast, TS/TSX/JS, Generic Fallback)"]
+        PARSE["Language Parsers (go/ast, TS/TSX/JS, Python, Generic Fallback)"]
         MCPREG["LocalMCPRegistry (.mcp.json CRUD + Read-Only Env Discovery)"]
         AI["BYOK AI Providers (Gemini, OpenAI, Ollama via net/http)"]
     end
@@ -100,19 +116,9 @@ flowchart TB
 
 ## Quick Usage
 
-### 1. Map any repository (Zero LLM tokens)
+### 1. One-step onboarding (`sophiacode init`)
 
-Builds `.sophiacode/graph.json` and a token-budgeted `.agents/MAP.md` using Go (`go/ast`) and TypeScript/TSX/JS dependency graphs + PageRank:
-
-```bash
-sophiacode map --dir /path/to/repo --budget 4000
-# Focus boost (10x rank weight) on specific domain terms or simulate without writing:
-sophiacode map --dir /path/to/repo --focus auth,billing --dry-run
-```
-
-### 2. Run gap discovery & shield legacy business rules
-
-Combines the PageRank map + detected hotspots (`LARGE_FILE`, `LONG_FUNCTION`, `DEEP_NESTING`, `HIGH_COUPLING`, `LEGACY_MARKER`) to interview the developer and generate `.agents/rules/business-rules.md` and `.agents/rules/protected-legacy.md`:
+Scans the repository, builds the PageRank map, interviews architectural gaps & legacy hotspots, writes `.agents/rules/{business-rules,protected-legacy,workflow}.md`, installs the on-demand `delivery-validation` skill, and idempotently syncs `AGENTS.md`, `CLAUDE.md`, and `.cursorrules` — all in **one command**:
 
 ```bash
 # Offline heuristic mode (zero API keys required):
@@ -120,9 +126,23 @@ sophiacode init --dir /path/to/repo --no-ai
 
 # Or BYOK AI-assisted discovery (reads GEMINI_API_KEY / OPENAI_API_KEY / OLLAMA_BASE_URL from env):
 sophiacode init --dir /path/to/repo --provider auto
+
+# Optional flags: skip bridge sync (--no-sync), choose targets (--targets agents,claude), or switch language (--lang pt):
+sophiacode init --dir /path/to/repo --no-ai --lang pt
 ```
 
+> **Language:** English is the default across CLI output, hotspot reasons, and generated `.agents/` templates. Pass `--lang pt` or set `SOPHIA_LANG=pt` for Portuguese.
 > **Secret hygiene:** API keys are read strictly from environment variables and are never written to `.sophiacode/config.json`.
+
+### 2. Map any repository (Zero LLM tokens)
+
+Builds `.sophiacode/graph.json` and a token-budgeted `.agents/MAP.md` using **Go** (`go/ast`), **TypeScript/TSX/JS**, and **Python** dependency graphs + PageRank:
+
+```bash
+sophiacode map --dir /path/to/repo --budget 4000
+# Focus boost (10x rank weight) on specific domain terms or simulate without writing:
+sophiacode map --dir /path/to/repo --focus auth,billing --dry-run
+```
 
 ### 3. Manage bridges, rules, lessons, MCPs & context budget
 
@@ -130,7 +150,7 @@ sophiacode init --dir /path/to/repo --provider auto
 # Inspect bridges, rules, skills, connected MCPs, and always-on token budget (<24KB/file, <20k tokens):
 sophiacode harness status --dir /path/to/repo
 
-# Idempotently inject/update managed blocks in AGENTS.md, CLAUDE.md, and .cursorrules:
+# Idempotently update managed blocks in AGENTS.md, CLAUDE.md, and .cursorrules:
 sophiacode harness sync --dir /path/to/repo --targets agents,claude,cursor
 
 # Record a mechanical lesson in .agents/lessons.md:
@@ -147,6 +167,67 @@ Exposes the full control plane (ready for the upcoming Web UI) bound to `127.0.0
 ```bash
 sophiacode serve --dir /path/to/repo --addr 127.0.0.1:4173
 ```
+
+---
+
+## What It Looks Like
+
+Real output captured from running `sophiacode` on this repository:
+
+```text
+$ sophiacode map --dir . --dry-run
+SophiaCode Map (sophiaCode-go) — dry-run (no files written)
+  Stack: Go
+  Files: 68 | Symbols: 458 | Edges: 381 | Hotspots: 46
+  MAP.md: ~4001 tokens (55 files included, 13 omitted)
+
+--- PREVIEW MAP.md ---
+# SophiaCode Macro Map — sophiaCode-go
+
+> **Agent Directive:** Read this map before opening files. Use the paths, symbols, and dependencies below to jump straight to relevant code without blind scanning.
+
+- **Stack:** Go
+- **Mapped files:** 68 | **Internal edges:** 381 | **Hotspots:** 46
+- **Target budget:** 4000 tokens
+
+## Ranked Repository Map (PageRank)
+
+- `internal/core/domain/discovery.go` (Go, 96L, rank 0.0795)
+  - Symbols: AIConfig:7, QAEntry:14, ProjectConfig:21, GapQuestion:34, HotspotPrompt:41, ...
+- `internal/core/ports/ports.go` (Go, 40L, rank 0.0408) [tier2-contract]
+  - Symbols: LegacyMarker:6, ParsedFile:13, FileScanner:23, LanguageParser:29, GraphStore:36
+- `cmd/sophiacode/main.go` (Go, 69L, rank 0.0138) [entrypoint]
+  - Symbols: apiServerRunner.Serve:31
+  ...
+> _13 lower-priority files omitted to fit the 4000-token budget (see `.sophiacode/graph.json` for the full graph)._
+```
+
+```text
+$ sophiacode harness status --dir .
+SophiaCode Harness Status — sophiaCode-go
+  MAP.md: missing | lessons.md: missing
+  Bridges:
+    - AGENTS.md    (agents): missing
+    - CLAUDE.md    (claude): missing
+    - .cursorrules (cursor): missing
+  Rules (0):
+  Skills (0):
+  Connected MCPs (0):
+  Always-On Budget: ~0 / 20000 tokens [WITHIN BUDGET]
+```
+
+### Performance (Native Go Benchmarks)
+
+Measured on `13th Gen Intel(R) Core(TM) i5-13450HX` (`windows/amd64`):
+
+```bash
+go test -ldflags="-s -w" -run=^$ -bench=. -benchmem ./internal/core/services/mapper
+```
+
+| Benchmark | Time / Op | Memory / Op | Allocs / Op |
+| :--- | :---: | :---: | :---: |
+| `BenchmarkComputePageRank` | **0.48 ms** (`477398 ns/op`) | `208,989 B/op` | `1,290 allocs/op` |
+| `BenchmarkMapRepoInMemory` | **0.94 ms** (`940974 ns/op`) | `494,110 B/op` | `5,192 allocs/op` |
 
 ---
 
@@ -195,18 +276,22 @@ sophiaCode-go/
 ├── .github/workflows/
 │   ├── ci.yml                            # gofmt, go vet, go test -race, go build
 │   └── release.yml                       # Tag-triggered v* cross-platform binaries + checksums
+├── cmd/sophiacode/
+│   └── main.go                           # Composition root (supports -ldflags -X main.version)
 ├── docs/
 │   └── ARQUITETURA.md                    # Full product specification & 9-phase roadmap (PT-BR)
+├── scripts/
+│   ├── install.sh                        # 1-line POSIX installer (Linux/macOS, SHA-256 verified)
+│   └── install.ps1                       # 1-line PowerShell installer (Windows, SHA-256 verified)
 ├── CHANGELOG.md                          # Version history
 ├── CONTRIBUTING.md                       # Hexagonal boundaries & PR guidelines
 ├── LICENSE                               # MIT License
 ├── README.md
 ├── SECURITY.md                           # Vulnerability reporting & security invariants
 ├── go.mod                                # github.com/DI3G0Amador/sophiacode-go (go 1.24.0, 0 external deps)
-├── main.go                               # Composition root (supports -ldflags -X main.version)
 └── internal/
     ├── core/
-    │   ├── domain/                       # Pure entities (RepoGraph, Discovery, Harness, Spec)
+    │   ├── domain/                       # Pure entities (RepoGraph, Discovery, Harness, Spec, Lang)
     │   ├── ports/                        # Driving/driven interfaces
     │   └── services/                     # mapper, discovery, harness, specs
     └── adapters/
@@ -217,7 +302,7 @@ sophiaCode-go/
             ├── ai/                       # Pure net/http BYOK clients (Gemini, OpenAI, Ollama)
             ├── fs/                       # .gitignore scanner, config/rules/harness/spec stores
             ├── mcpregistry/              # .mcp.json CRUD + read-only env MCP discovery
-            └── parsers/                  # Go (go/ast), TypeScript/TSX/JS & generic fallback
+            └── parsers/                  # Go (go/ast), TypeScript/TSX/JS, Python & generic fallback
 ```
 
 ---

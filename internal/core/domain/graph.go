@@ -107,6 +107,7 @@ type MapOptions struct {
 	FocusTerms   []string
 	IncludeTests bool
 	WriteOutputs bool
+	Lang         string
 }
 
 // MapResult holds the computed graph and token-budgeted markdown map.

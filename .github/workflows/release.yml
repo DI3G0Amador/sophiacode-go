@@ -45,7 +45,7 @@ jobs:
             CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build \
               -trimpath \
               -ldflags="-s -w -X main.version=${VERSION}" \
-              -o "${stage}/sophiacode${ext}" .
+              -o "${stage}/sophiacode${ext}" ./cmd/sophiacode
 
             cp README.md LICENSE "$stage/"
 

@@ -231,13 +231,13 @@ func TestRouterExecute(t *testing.T) {
 			name:           "Help command",
 			args:           []string{"help"},
 			wantCode:       ExitOK,
-			wantOutContain: "Comandos disponíveis",
+			wantOutContain: "Available commands",
 		},
 		{
 			name:           "Version command",
 			args:           []string{"version"},
 			wantCode:       ExitOK,
-			wantOutContain: "SophiaCode v0.2.1",
+			wantOutContain: "SophiaCode v0.2.2",
 		},
 		{
 			name:     "Empty argument list",
@@ -366,8 +366,8 @@ func TestRouterHarnessSubcommands(t *testing.T) {
 		if code := r.Execute([]string{"harness"}); code != ExitOK || !fh.statusCalled {
 			t.Fatalf("got code=%d statusCalled=%v", code, fh.statusCalled)
 		}
-		if !strings.Contains(out.String(), "DENTRO DO ORCAMENTO") {
-			t.Errorf("expected budget status in output:\n%s", out.String())
+		if !strings.Contains(out.String(), "WITHIN BUDGET") {
+			t.Errorf("expected English budget status in output:\n%s", out.String())
 		}
 	})
 
@@ -472,6 +472,47 @@ func TestRouterServeCommand(t *testing.T) {
 		}
 		if !strings.Contains(out.String(), "SophiaCode v1.2.3") {
 			t.Fatalf("expected version 1.2.3, got %q", out.String())
+		}
+	})
+
+	t.Run("init --no-sync --targets --lang pt and leading --lang pt help", func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		fi := &fakeInitializer{
+			result: &domain.InitResult{
+				Config: &domain.ProjectConfig{ProjectName: "demo", Lang: "pt", AI: domain.AIConfig{Provider: "none"}},
+				MapResult: &domain.MapResult{
+					Graph: &domain.RepoGraph{RootName: "demo", DetectedStack: []string{"Go"}, TotalFiles: 1, Nodes: map[string]*domain.FileNode{}},
+				},
+				HarnessStatus: &domain.HarnessStatus{
+					ProjectName: "demo",
+					HasLessons:  true,
+					Bridges:     []domain.BridgeStatus{{Target: domain.HarnessAgents, FilePath: "AGENTS.md", Exists: true, Managed: true}},
+					Budget:      domain.ContextBudget{AlwaysOnTokens: 50, MaxAlwaysOnTokens: 20000, WithinBudget: true},
+				},
+			},
+		}
+		r := NewRouter(&fakeMapper{}, fi, &fakeHarness{}, &fakeServer{}, nil, &out, &errOut)
+		code := r.Execute([]string{"init", "--no-sync", "--targets", "agents,cursor", "--lang", "pt"})
+		if code != ExitOK {
+			t.Fatalf("init failed: code=%d stderr=%s", code, errOut.String())
+		}
+		if !fi.lastOpts.NoSync || fi.lastOpts.Lang != "pt" {
+			t.Fatalf("unexpected init opts: %+v", fi.lastOpts)
+		}
+		if !slices.Equal(fi.lastOpts.Targets, []domain.HarnessTarget{domain.HarnessAgents, domain.HarnessCursor}) {
+			t.Fatalf("unexpected targets: %v", fi.lastOpts.Targets)
+		}
+		if !strings.Contains(out.String(), "Próximos passos") || !strings.Contains(out.String(), "DENTRO DO ORCAMENTO") {
+			t.Fatalf("expected Portuguese init summary with next steps:\n%s", out.String())
+		}
+
+		out.Reset()
+		errOut.Reset()
+		if code := r.Execute([]string{"--lang", "pt", "help"}); code != ExitOK {
+			t.Fatalf("leading --lang pt help failed: code=%d", code)
+		}
+		if !strings.Contains(out.String(), "Comandos disponíveis") {
+			t.Fatalf("expected Portuguese help output:\n%s", out.String())
 		}
 	})
 }

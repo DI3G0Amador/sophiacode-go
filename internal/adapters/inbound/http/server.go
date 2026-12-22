@@ -87,7 +87,7 @@ type Server struct {
 // NewServer constructs the HTTP API Server and registers all routes.
 func NewServer(deps Deps) *Server {
 	if strings.TrimSpace(deps.Version) == "" {
-		deps.Version = "0.2.0"
+		deps.Version = "0.2.2"
 	}
 	s := &Server{
 		deps:   deps,

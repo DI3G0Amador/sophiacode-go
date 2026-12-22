@@ -95,9 +95,10 @@ func (s *MapService) MapRepo(opts domain.MapOptions) (*domain.MapResult, error) 
 	stack := DetectStack(files, func(rel string) ([]byte, error) {
 		return s.scanner.ReadFile(opts.RootDir, rel)
 	})
+	lang := domain.NormalizeLang(opts.Lang)
 	edges := ResolveInternalDeps(nodes, goModulePath)
 	ComputePageRank(nodes, edges, opts)
-	hotspots := DetectHotspots(nodes, edges, parsedFiles)
+	hotspots := DetectHotspotsWithLang(nodes, edges, parsedFiles, lang)
 
 	absRoot, err := filepath.Abs(opts.RootDir)
 	rootName := filepath.Base(opts.RootDir)
@@ -125,7 +126,7 @@ func (s *MapService) MapRepo(opts domain.MapOptions) (*domain.MapResult, error) 
 		}
 	}
 
-	md, estTokens, included, omitted := RenderMarkdownMap(graph, opts.TokenBudget)
+	md, estTokens, included, omitted := RenderMarkdownMapWithLang(graph, opts.TokenBudget, lang)
 
 	if opts.WriteOutputs && s.store != nil {
 		if err := s.store.SaveGraph(opts.RootDir, graph); err != nil {

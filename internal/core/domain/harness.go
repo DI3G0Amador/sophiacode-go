@@ -121,4 +121,5 @@ type HarnessSyncOptions struct {
 	RootDir       string
 	Targets       []HarnessTarget
 	EnsureLessons bool
+	Lang          string
 }

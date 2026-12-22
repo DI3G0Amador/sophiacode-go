@@ -7,7 +7,9 @@ import (
 	"github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
 )
 
-const discoverySystemPrompt = `Você é o arquiteto do SophiaCode analisando um repositório para configurar o harness de agentes de IA.
+func discoverySystemPrompt(lang domain.Lang) string {
+	if lang.IsPT() {
+		return `Você é o arquiteto do SophiaCode analisando um repositório para configurar o harness de agentes de IA.
 Com base no mapa estrutural e nos hotspots abaixo, responda EXCLUSIVAMENTE com um JSON válido no formato:
 {
   "detectedPurpose": "Resumo claro em 1 ou 2 frases do propósito do projeto",
@@ -20,13 +22,29 @@ Com base no mapa estrutural e nos hotspots abaixo, responda EXCLUSIVAMENTE com u
 Regras:
 - Seja conciso e direto (em português).
 - Não repita o que já está óbvio no mapa; foque nas lacunas de negócio e decisões implícitas.`
+	}
+
+	return `You are the SophiaCode architect analyzing a repository to configure an AI agent harness.
+Based on the structural map and hotspots below, respond EXCLUSIVELY with valid JSON in this format:
+{
+  "detectedPurpose": "Clear 1-2 sentence summary of the project's purpose",
+  "questions": [
+    {"id": "q1", "question": "Targeted question to close an architectural or business-rule gap"},
+    {"id": "q2", "question": "Targeted question about invariants, integrations, or behavior AI must never break"},
+    {"id": "q3", "question": "Targeted question about scope boundaries, standards, or critical workflows"}
+  ]
+}
+Rules:
+- Be concise and direct (in English).
+- Do not repeat what is already obvious in the map; focus on business gaps and implicit decisions.`
+}
 
 func buildDiscoveryUserPrompt(mapRes *domain.MapResult) string {
 	var b strings.Builder
 	b.WriteString(mapRes.MarkdownMap)
 
 	if mapRes.Graph != nil && len(mapRes.Graph.Hotspots) > 0 {
-		b.WriteString("\n\n=== HOTSPOTS DETECTADOS ===\n")
+		b.WriteString("\n\n=== DETECTED HOTSPOTS ===\n")
 		limit := len(mapRes.Graph.Hotspots)
 		if limit > 12 {
 			limit = 12
@@ -63,28 +81,55 @@ func buildHeuristicPlan(
 	graph *domain.RepoGraph,
 	prevConfig *domain.ProjectConfig,
 	maxHotspots int,
+	lang domain.Lang,
 ) *domain.InterviewPlan {
-	purpose := fmt.Sprintf("Projeto %s", graph.RootName)
+	pt := lang.IsPT()
+	purpose := fmt.Sprintf("Project %s", graph.RootName)
+	if pt {
+		purpose = fmt.Sprintf("Projeto %s", graph.RootName)
+	}
 	if len(graph.DetectedStack) > 0 {
-		purpose = fmt.Sprintf("Projeto %s (%s)", graph.RootName, strings.Join(graph.DetectedStack, ", "))
+		if pt {
+			purpose = fmt.Sprintf("Projeto %s (%s)", graph.RootName, strings.Join(graph.DetectedStack, ", "))
+		} else {
+			purpose = fmt.Sprintf("Project %s (%s)", graph.RootName, strings.Join(graph.DetectedStack, ", "))
+		}
 	}
 	if prevConfig != nil && strings.TrimSpace(prevConfig.Purpose) != "" {
 		purpose = strings.TrimSpace(prevConfig.Purpose)
 	}
 
-	questions := []domain.GapQuestion{
-		{
-			ID:       "q1",
-			Question: "Qual é o objetivo principal de negócio deste projeto e quem são os usuários?",
-		},
-		{
-			ID:       "q2",
-			Question: "Quais regras de negócio ou fluxos críticos um agente de IA JAMAIS pode alterar sem autorização?",
-		},
-		{
-			ID:       "q3",
-			Question: "Quais integrações externas, bancos ou restrições de arquitetura são obrigatórios?",
-		},
+	var questions []domain.GapQuestion
+	if pt {
+		questions = []domain.GapQuestion{
+			{
+				ID:       "q1",
+				Question: "Qual é o objetivo principal de negócio deste projeto e quem são os usuários?",
+			},
+			{
+				ID:       "q2",
+				Question: "Quais regras de negócio ou fluxos críticos um agente de IA JAMAIS pode alterar sem autorização?",
+			},
+			{
+				ID:       "q3",
+				Question: "Quais integrações externas, bancos ou restrições de arquitetura são obrigatórios?",
+			},
+		}
+	} else {
+		questions = []domain.GapQuestion{
+			{
+				ID:       "q1",
+				Question: "What is the primary business goal of this project and who are its users?",
+			},
+			{
+				ID:       "q2",
+				Question: "Which business rules or critical workflows must an AI agent NEVER modify without authorization?",
+			},
+			{
+				ID:       "q3",
+				Question: "Which external integrations, databases, or architectural constraints are mandatory?",
+			},
+		}
 	}
 
 	var reviewList []domain.HotspotPrompt

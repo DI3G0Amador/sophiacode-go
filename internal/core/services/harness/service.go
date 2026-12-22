@@ -62,6 +62,14 @@ func (s *Service) Sync(opts domain.HarnessSyncOptions) (*domain.HarnessStatus, e
 		return nil, err
 	}
 
+	lang := domain.LangEN
+	if strings.TrimSpace(opts.Lang) != "" {
+		lang = domain.NormalizeLang(opts.Lang)
+		cfg.Lang = string(lang)
+	} else if strings.TrimSpace(cfg.Lang) != "" {
+		lang = domain.NormalizeLang(cfg.Lang)
+	}
+
 	targets, err := resolveTargets(opts.Targets, cfg.ActiveHarnesses)
 	if err != nil {
 		return nil, err
@@ -71,7 +79,7 @@ func (s *Service) Sync(opts domain.HarnessSyncOptions) (*domain.HarnessStatus, e
 		if _, exists, err := s.harnessStore.ReadLessons(opts.RootDir); err != nil {
 			return nil, fmt.Errorf("check lessons.md: %w", err)
 		} else if !exists {
-			if err := s.harnessStore.SaveLessons(opts.RootDir, DefaultLessonsTemplate(cfg.ProjectName)); err != nil {
+			if err := s.harnessStore.SaveLessons(opts.RootDir, DefaultLessonsTemplateWithLang(cfg.ProjectName, lang)); err != nil {
 				return nil, fmt.Errorf("create lessons.md: %w", err)
 			}
 		}
@@ -83,9 +91,17 @@ func (s *Service) Sync(opts domain.HarnessSyncOptions) (*domain.HarnessStatus, e
 			return nil, fmt.Errorf("list rules: %w", err)
 		}
 		if !slices.Contains(existingRules, "workflow.md") {
-			if err := s.rulesStore.SaveRule(opts.RootDir, "workflow.md", DefaultWorkflowRuleTemplate(cfg.ProjectName)); err != nil {
+			if err := s.rulesStore.SaveRule(opts.RootDir, "workflow.md", DefaultWorkflowRuleTemplateWithLang(cfg.ProjectName, lang)); err != nil {
 				return nil, fmt.Errorf("create workflow.md: %w", err)
 			}
+		}
+	}
+
+	if _, exists, err := s.harnessStore.ReadSkill(opts.RootDir, "delivery-validation"); err != nil {
+		return nil, fmt.Errorf("check delivery-validation skill: %w", err)
+	} else if !exists {
+		if err := s.harnessStore.SaveSkill(opts.RootDir, "delivery-validation", DefaultDeliveryValidationSkillTemplate()); err != nil {
+			return nil, fmt.Errorf("create delivery-validation skill: %w", err)
 		}
 	}
 
@@ -242,7 +258,7 @@ func (s *Service) Status(rootDir string) (*domain.HarnessStatus, error) {
 	status.Budget.AlwaysOnTokens = alwaysOnTokens
 	if alwaysOnTokens > MaxAlwaysOnTokens {
 		status.Budget.Violations = append(status.Budget.Violations,
-			fmt.Sprintf("Conjunto always-on atingiu %d tokens (limite: %d)", alwaysOnTokens, MaxAlwaysOnTokens))
+			fmt.Sprintf("Always-on context reached %d tokens (limit: %d)", alwaysOnTokens, MaxAlwaysOnTokens))
 	}
 	status.Budget.WithinBudget = len(status.Budget.Violations) == 0
 
@@ -271,7 +287,7 @@ func (s *Service) AddLesson(rootDir string, entry domain.LessonEntry) error {
 		return fmt.Errorf("read lessons.md: %w", err)
 	}
 	if !exists || strings.TrimSpace(existing) == "" {
-		existing = DefaultLessonsTemplate(cfg.ProjectName)
+		existing = DefaultLessonsTemplateWithLang(cfg.ProjectName, domain.NormalizeLang(cfg.Lang))
 	}
 	if !strings.HasSuffix(existing, "\n") {
 		existing += "\n"
@@ -405,6 +421,9 @@ func (s *Service) UpdateConfig(rootDir string, update domain.ProjectConfig) (*do
 	if strings.TrimSpace(update.ProjectName) != "" {
 		cfg.ProjectName = strings.TrimSpace(update.ProjectName)
 	}
+	if strings.TrimSpace(update.Lang) != "" {
+		cfg.Lang = string(domain.NormalizeLang(update.Lang))
+	}
 	if update.Purpose != "" {
 		cfg.Purpose = strings.TrimSpace(update.Purpose)
 	}
@@ -472,7 +491,7 @@ func resolveTargets(explicit []domain.HarnessTarget, saved []string) ([]domain.H
 	for _, t := range candidates {
 		norm := domain.HarnessTarget(strings.ToLower(strings.TrimSpace(string(t))))
 		if _, ok := domain.BridgeFilename(norm); !ok {
-			return nil, fmt.Errorf("alvo de harness inválido %q (suportados: agents, claude, cursor)", t)
+			return nil, fmt.Errorf("invalid harness target %q (supported: agents, claude, cursor)", t)
 		}
 		if !seen[norm] {
 			seen[norm] = true
@@ -488,9 +507,9 @@ func checkFileBudget(budget *domain.ContextBudget, relPath string, sizeBytes int
 	}
 	if sizeBytes > MaxFileBytes {
 		budget.Violations = append(budget.Violations,
-			fmt.Sprintf("%s excedeu 24 KB (%d bytes)", relPath, sizeBytes))
+			fmt.Sprintf("%s exceeded 24 KB (%d bytes)", relPath, sizeBytes))
 	} else if sizeBytes > WarnFileBytes {
 		budget.Warnings = append(budget.Warnings,
-			fmt.Sprintf("%s acima do aviso preventivo de 18 KB (%d bytes)", relPath, sizeBytes))
+			fmt.Sprintf("%s above 18 KB warning threshold (%d bytes)", relPath, sizeBytes))
 	}
 }

@@ -231,8 +231,8 @@ func TestRunInteractiveOfflineLegacyShielding(t *testing.T) {
 	if !strings.Contains(rs.files["business-rules.md"], "Motor de cálculo fiscal NF-e") {
 		t.Errorf("expected purpose in business-rules.md, got:\n%s", rs.files["business-rules.md"])
 	}
-	if !strings.Contains(gs.savedMD, "Regras de Negócio Protegidas") || !strings.Contains(gs.savedMD, "Homologado pela contabilidade") {
-		t.Errorf("expected protected rule section in MAP.md, got:\n%s", gs.savedMD)
+	if !strings.Contains(gs.savedMD, "Protected Business Rules") || !strings.Contains(gs.savedMD, "Homologado pela contabilidade") {
+		t.Errorf("expected English protected rule section in MAP.md, got:\n%s", gs.savedMD)
 	}
 }
 
@@ -333,5 +333,68 @@ func TestUpdateHotspotReconcilesTagsAndFiles(t *testing.T) {
 	}
 	if slices.Contains(graph.Nodes["billing/tax.go"].Tags, "protected-legacy") {
 		t.Fatalf("expected protected-legacy tag removed, got %v", graph.Nodes["billing/tax.go"].Tags)
+	}
+}
+
+type fakeHarnessSyncer struct {
+	called   bool
+	lastOpts domain.HarnessSyncOptions
+}
+
+func (f *fakeHarnessSyncer) Sync(opts domain.HarnessSyncOptions) (*domain.HarnessStatus, error) {
+	f.called = true
+	f.lastOpts = opts
+	return &domain.HarnessStatus{
+		ProjectName: "erp-fiscal",
+		HasLessons:  true,
+		Bridges: []domain.BridgeStatus{
+			{Target: domain.HarnessAgents, FilePath: "AGENTS.md", Exists: true, Managed: true},
+		},
+		Budget: domain.ContextBudget{AlwaysOnTokens: 100, MaxAlwaysOnTokens: 20000, WithinBudget: true},
+	}, nil
+}
+
+func TestRunInteractiveOneStepHarnessSyncAndLang(t *testing.T) {
+	gs := &fakeGraphStore{}
+	cs := &fakeConfigStore{}
+	rs := &fakeRulesStore{}
+	syncer := &fakeHarnessSyncer{}
+	svc := NewService(&fakeMapper{result: sampleMapResult()}, gs, cs, rs, &fakeAIFactory{})
+	svc.SetHarnessSyncer(syncer)
+
+	res, err := svc.RunInteractive(context.Background(), domain.InitOptions{
+		RootDir:        "erp-fiscal",
+		NoAI:           true,
+		NonInteractive: true,
+		Targets:        []domain.HarnessTarget{domain.HarnessAgents},
+		Lang:           "pt",
+	}, nil)
+	if err != nil {
+		t.Fatalf("RunInteractive failed: %v", err)
+	}
+	if !syncer.called || syncer.lastOpts.Lang != "pt" || !syncer.lastOpts.EnsureLessons {
+		t.Fatalf("expected harness sync called with lang=pt, got called=%v opts=%+v", syncer.called, syncer.lastOpts)
+	}
+	if res.HarnessStatus == nil || res.Config.Lang != "pt" {
+		t.Fatalf("expected HarnessStatus populated and Config.Lang=pt, got status=%+v lang=%q", res.HarnessStatus, res.Config.Lang)
+	}
+	if !strings.Contains(rs.files["protected-legacy.md"], "Regras de Negócio Protegidas") {
+		t.Errorf("expected Portuguese protected-legacy.md, got:\n%s", rs.files["protected-legacy.md"])
+	}
+
+	// Verify --no-sync skips HarnessSyncer.
+	syncer2 := &fakeHarnessSyncer{}
+	svc.SetHarnessSyncer(syncer2)
+	res2, err := svc.RunInteractive(context.Background(), domain.InitOptions{
+		RootDir:        "erp-fiscal",
+		NoAI:           true,
+		NonInteractive: true,
+		NoSync:         true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("RunInteractive --no-sync failed: %v", err)
+	}
+	if syncer2.called || res2.HarnessStatus != nil {
+		t.Fatalf("expected --no-sync to skip harness sync, got called=%v status=%+v", syncer2.called, res2.HarnessStatus)
 	}
 }
