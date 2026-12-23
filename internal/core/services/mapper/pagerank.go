@@ -95,6 +95,10 @@ func ComputePageRank(nodes map[string]*domain.FileNode, edges []domain.Edge, opt
 			score *= 0.1
 		}
 
+		if isLeafUtility(k, len(outbound[k])) {
+			score *= 0.5
+		}
+
 		if matchesFocus(node, focusLower) {
 			score *= 10.0
 		}

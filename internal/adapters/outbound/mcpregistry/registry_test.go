@@ -95,7 +95,7 @@ func TestLocalMCPRegistryEnvironmentDiscovery(t *testing.T) {
 
 	if err := os.WriteFile(antigravityPath, []byte(`{
   "mcpServers": {
-    "synfrac": {
+    "remote-mcp": {
       "serverUrl": "https://api.example.com/mcp"
     }
   }

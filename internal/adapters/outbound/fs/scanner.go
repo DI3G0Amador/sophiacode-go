@@ -48,6 +48,9 @@ var defaultIgnoredFiles = map[string]bool{
 	"bun.lockb":         true,
 	"cargo.lock":        true,
 	"poetry.lock":       true,
+	"agents.md":         true,
+	"claude.md":         true,
+	".cursorrules":      true,
 }
 
 var binaryExtensions = map[string]bool{

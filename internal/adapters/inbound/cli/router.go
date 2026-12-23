@@ -73,7 +73,7 @@ func NewRouter(
 		prompter:    prompter,
 		out:         out,
 		errOut:      errOut,
-		version:     "0.2.2",
+		version:     "0.2.3",
 	}
 }
 

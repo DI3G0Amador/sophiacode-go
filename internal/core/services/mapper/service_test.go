@@ -410,3 +410,112 @@ func TestResolveInternalDepsPython(t *testing.T) {
 		t.Fatalf("Python edges mismatch:\ngot:  %+v\nwant: %+v", edges, wantEdges)
 	}
 }
+
+func TestHotspotCalibrationTSXCSSAndLeafUtility(t *testing.T) {
+	nodes := map[string]*domain.FileNode{
+		"src/index.css": {
+			Path:     "src/index.css",
+			Language: "CSS",
+			Kind:     domain.NodeKindCode,
+			Lines:    478,
+		},
+		"src/components/SmallCard.tsx": {
+			Path:     "src/components/SmallCard.tsx",
+			Language: "TypeScript",
+			Kind:     domain.NodeKindCode,
+			Lines:    145,
+			Symbols:  []domain.Symbol{{Name: "SmallCard", Line: 1, EndLine: 141}},
+		},
+		"src/components/MediumForm.tsx": {
+			Path:     "src/components/MediumForm.tsx",
+			Language: "TypeScript",
+			Kind:     domain.NodeKindCode,
+			Lines:    260,
+			Symbols:  []domain.Symbol{{Name: "MediumForm", Line: 1, EndLine: 251}},
+		},
+		"src/components/HugeSection.tsx": {
+			Path:     "src/components/HugeSection.tsx",
+			Language: "TypeScript",
+			Kind:     domain.NodeKindCode,
+			Lines:    410,
+			Symbols:  []domain.Symbol{{Name: "HugeSection", Line: 1, EndLine: 401}},
+		},
+		"internal/billing/tax.go": {
+			Path:     "internal/billing/tax.go",
+			Language: "Go",
+			Kind:     domain.NodeKindCode,
+			Lines:    120,
+			Symbols:  []domain.Symbol{{Name: "CalcTax", Line: 1, EndLine: 101}},
+		},
+		"src/utils/audio.ts": {
+			Path:     "src/utils/audio.ts",
+			Language: "TypeScript",
+			Kind:     domain.NodeKindCode,
+			Lines:    99,
+		},
+		"src/context/AppContext.tsx": {
+			Path:         "src/context/AppContext.tsx",
+			Language:     "TypeScript",
+			Kind:         domain.NodeKindCode,
+			Lines:        80,
+			InternalDeps: []string{"src/utils/audio.ts"},
+		},
+	}
+
+	var edges []domain.Edge
+	for i := 0; i < 16; i++ {
+		caller := fmt.Sprintf("src/components/Item%02d.tsx", i)
+		nodes[caller] = &domain.FileNode{
+			Path:         caller,
+			Language:     "TypeScript",
+			Kind:         domain.NodeKindCode,
+			Lines:        40,
+			InternalDeps: []string{"src/utils/audio.ts", "src/context/AppContext.tsx"},
+		}
+		edges = append(edges,
+			domain.Edge{From: caller, To: "src/utils/audio.ts", Kind: "import"},
+			domain.Edge{From: caller, To: "src/context/AppContext.tsx", Kind: "import"},
+		)
+	}
+	edges = append(edges, domain.Edge{From: "src/context/AppContext.tsx", To: "src/utils/audio.ts", Kind: "import"})
+
+	hotspots := DetectHotspots(nodes, edges, map[string]ports.ParsedFile{})
+	find := func(file, code string) (domain.Hotspot, bool) {
+		for _, h := range hotspots {
+			if h.FilePath == file && h.Code == code {
+				return h, true
+			}
+		}
+		return domain.Hotspot{}, false
+	}
+
+	if h, ok := find("src/index.css", "LARGE_FILE"); ok {
+		t.Errorf("expected CSS file to skip LARGE_FILE, got %+v", h)
+	}
+	if h, ok := find("src/components/SmallCard.tsx", "LONG_FUNCTION"); ok {
+		t.Errorf("expected 140L TSX component to skip LONG_FUNCTION, got %+v", h)
+	}
+	if h, ok := find("src/components/MediumForm.tsx", "LONG_FUNCTION"); !ok || h.Severity != domain.SeverityMedium {
+		t.Errorf("expected 250L TSX component to emit MEDIUM LONG_FUNCTION, got ok=%v h=%+v", ok, h)
+	}
+	if h, ok := find("src/components/HugeSection.tsx", "LONG_FUNCTION"); !ok || h.Severity != domain.SeverityHigh {
+		t.Errorf("expected 400L TSX component to emit HIGH LONG_FUNCTION, got ok=%v h=%+v", ok, h)
+	}
+	if h, ok := find("internal/billing/tax.go", "LONG_FUNCTION"); !ok || h.Severity != domain.SeverityMedium {
+		t.Errorf("expected 100L Go func to keep MEDIUM LONG_FUNCTION, got ok=%v h=%+v", ok, h)
+	}
+	if h, ok := find("src/utils/audio.ts", "HIGH_COUPLING"); ok {
+		t.Errorf("expected leaf utility src/utils/audio.ts to skip HIGH_COUPLING, got %+v", h)
+	}
+	if h, ok := find("src/context/AppContext.tsx", "HIGH_COUPLING"); !ok {
+		t.Errorf("expected core hub AppContext.tsx to still emit HIGH_COUPLING")
+	} else if h.Severity != domain.SeverityHigh {
+		t.Errorf("expected AppContext.tsx HIGH_COUPLING severity high, got %s", h.Severity)
+	}
+
+	ComputePageRank(nodes, edges, domain.MapOptions{})
+	if nodes["src/utils/audio.ts"].Rank >= nodes["src/context/AppContext.tsx"].Rank {
+		t.Errorf("expected leaf utility audio.ts (%v) damped below core hub AppContext.tsx (%v)",
+			nodes["src/utils/audio.ts"].Rank, nodes["src/context/AppContext.tsx"].Rank)
+	}
+}

@@ -4,6 +4,14 @@ All notable changes to **SophiaCode (Go Edition)** will be documented in this fi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-23
+
+### Fixed
+- **Scanner ignores generated harness bridges:** Added `AGENTS.md`, `CLAUDE.md`, and `.cursorrules` to `defaultIgnoredFiles` so subsequent `sophiacode init` / `map` runs keep the mapped file count stable instead of indexing SophiaCode's own root bridges.
+- **Reduced hotspot noise on React/CSS projects:** Skipped `LARGE_FILE` alerts on stylesheet files (`.css`, `.scss`, `.sass`, `.less`), raised `LONG_FUNCTION` thresholds for `.tsx`/`.jsx` (`200` medium / `350` high, keeping `80`/`150` for all other languages), and excluded zero-fan-out leaf utilities (`utils/`, `helpers/`, `lib/`, `icons.*`) from `HIGH_COUPLING` alerts while gently damping their PageRank (`0.5x`).
+- **Hardened `scripts/install.ps1`:** Wrapped installation logic in a scoped `Install-SophiaCode` function to prevent variable leakage when run via `irm ... | iex`, and appended the install directory to the current session's `$env:Path` so `sophiacode version` works immediately in the same terminal.
+- **Cleaned test fixtures:** Replaced placeholder MCP server name in unit tests with `remote-mcp`.
+
 ## [0.2.2] - 2026-12-21
 
 ### Added

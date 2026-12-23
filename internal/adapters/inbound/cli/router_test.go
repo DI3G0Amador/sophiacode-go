@@ -237,7 +237,7 @@ func TestRouterExecute(t *testing.T) {
 			name:           "Version command",
 			args:           []string{"version"},
 			wantCode:       ExitOK,
-			wantOutContain: "SophiaCode v0.2.2",
+			wantOutContain: "SophiaCode v0.2.3",
 		},
 		{
 			name:     "Empty argument list",

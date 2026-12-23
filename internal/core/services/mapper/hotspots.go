@@ -53,65 +53,70 @@ func DetectHotspotsWithLang(
 			}
 		}
 		if node.Kind == domain.NodeKindCode {
-			if node.Lines > 800 {
-				reason := fmt.Sprintf("Very large file (%d lines)", node.Lines)
-				if pt {
-					reason = fmt.Sprintf("Arquivo muito grande (%d linhas)", node.Lines)
+			if !isStylesheetFile(filePath) {
+				if node.Lines > 800 {
+					reason := fmt.Sprintf("Very large file (%d lines)", node.Lines)
+					if pt {
+						reason = fmt.Sprintf("Arquivo muito grande (%d linhas)", node.Lines)
+					}
+					hotspots = append(hotspots, domain.Hotspot{
+						FilePath: filePath,
+						Reason:   reason,
+						Code:     "LARGE_FILE",
+						Severity: domain.SeverityHigh,
+						Status:   domain.HotspotPendingReview,
+					})
+				} else if node.Lines > 400 {
+					reason := fmt.Sprintf("Large file (%d lines)", node.Lines)
+					if pt {
+						reason = fmt.Sprintf("Arquivo grande (%d linhas)", node.Lines)
+					}
+					hotspots = append(hotspots, domain.Hotspot{
+						FilePath: filePath,
+						Reason:   reason,
+						Code:     "LARGE_FILE",
+						Severity: domain.SeverityMedium,
+						Status:   domain.HotspotPendingReview,
+					})
 				}
-				hotspots = append(hotspots, domain.Hotspot{
-					FilePath: filePath,
-					Reason:   reason,
-					Code:     "LARGE_FILE",
-					Severity: domain.SeverityHigh,
-					Status:   domain.HotspotPendingReview,
-				})
-			} else if node.Lines > 400 {
-				reason := fmt.Sprintf("Large file (%d lines)", node.Lines)
-				if pt {
-					reason = fmt.Sprintf("Arquivo grande (%d linhas)", node.Lines)
-				}
-				hotspots = append(hotspots, domain.Hotspot{
-					FilePath: filePath,
-					Reason:   reason,
-					Code:     "LARGE_FILE",
-					Severity: domain.SeverityMedium,
-					Status:   domain.HotspotPendingReview,
-				})
 			}
 
 			fanOut := len(node.InternalDeps)
 			inDeg := fanIn[filePath]
-			if fanOut >= 15 || inDeg >= 15 {
-				reason := fmt.Sprintf("Very high coupling (fan-in=%d, fan-out=%d)", inDeg, fanOut)
-				if pt {
-					reason = fmt.Sprintf("Acoplamento muito alto (fan-in=%d, fan-out=%d)", inDeg, fanOut)
+			if !isLeafUtility(filePath, fanOut) {
+				if fanOut >= 15 || inDeg >= 15 {
+					reason := fmt.Sprintf("Very high coupling (fan-in=%d, fan-out=%d)", inDeg, fanOut)
+					if pt {
+						reason = fmt.Sprintf("Acoplamento muito alto (fan-in=%d, fan-out=%d)", inDeg, fanOut)
+					}
+					hotspots = append(hotspots, domain.Hotspot{
+						FilePath: filePath,
+						Reason:   reason,
+						Code:     "HIGH_COUPLING",
+						Severity: domain.SeverityHigh,
+						Status:   domain.HotspotPendingReview,
+					})
+				} else if fanOut >= 10 || inDeg >= 8 {
+					reason := fmt.Sprintf("High coupling (fan-in=%d, fan-out=%d)", inDeg, fanOut)
+					if pt {
+						reason = fmt.Sprintf("Acoplamento elevado (fan-in=%d, fan-out=%d)", inDeg, fanOut)
+					}
+					hotspots = append(hotspots, domain.Hotspot{
+						FilePath: filePath,
+						Reason:   reason,
+						Code:     "HIGH_COUPLING",
+						Severity: domain.SeverityMedium,
+						Status:   domain.HotspotPendingReview,
+					})
 				}
-				hotspots = append(hotspots, domain.Hotspot{
-					FilePath: filePath,
-					Reason:   reason,
-					Code:     "HIGH_COUPLING",
-					Severity: domain.SeverityHigh,
-					Status:   domain.HotspotPendingReview,
-				})
-			} else if fanOut >= 10 || inDeg >= 8 {
-				reason := fmt.Sprintf("High coupling (fan-in=%d, fan-out=%d)", inDeg, fanOut)
-				if pt {
-					reason = fmt.Sprintf("Acoplamento elevado (fan-in=%d, fan-out=%d)", inDeg, fanOut)
-				}
-				hotspots = append(hotspots, domain.Hotspot{
-					FilePath: filePath,
-					Reason:   reason,
-					Code:     "HIGH_COUPLING",
-					Severity: domain.SeverityMedium,
-					Status:   domain.HotspotPendingReview,
-				})
 			}
 		}
 
+		longMed, longHigh := longFunctionThresholds(filePath)
 		for _, sym := range node.Symbols {
 			if sym.EndLine > sym.Line {
 				span := sym.EndLine - sym.Line
-				if span > 150 {
+				if span > longHigh {
 					reason := fmt.Sprintf("Very long function/block (%d lines)", span)
 					if pt {
 						reason = fmt.Sprintf("Função/bloco muito longo (%d linhas)", span)
@@ -125,7 +130,7 @@ func DetectHotspotsWithLang(
 						Severity: domain.SeverityHigh,
 						Status:   domain.HotspotPendingReview,
 					})
-				} else if span > 80 {
+				} else if span > longMed {
 					reason := fmt.Sprintf("Long function/block (%d lines)", span)
 					if pt {
 						reason = fmt.Sprintf("Função/bloco longo (%d linhas)", span)
@@ -255,6 +260,41 @@ func isContractSurface(relPath string, lang domain.Lang) (string, bool) {
 		return "Tier 2 public API contract (OpenAPI/Swagger) — preserve compatibility", true
 	}
 	return "", false
+}
+
+func isStylesheetFile(relPath string) bool {
+	switch strings.ToLower(path.Ext(relPath)) {
+	case ".css", ".scss", ".sass", ".less":
+		return true
+	default:
+		return false
+	}
+}
+
+func longFunctionThresholds(relPath string) (medium, high int) {
+	switch strings.ToLower(path.Ext(relPath)) {
+	case ".tsx", ".jsx":
+		return 200, 350
+	default:
+		return 80, 150
+	}
+}
+
+func isLeafUtility(relPath string, fanOut int) bool {
+	if fanOut != 0 {
+		return false
+	}
+	lower := strings.ToLower(relPath)
+	base := path.Base(lower)
+	if strings.HasPrefix(base, "icons.") {
+		return true
+	}
+	for _, seg := range []string{"utils/", "helpers/", "lib/"} {
+		if strings.HasPrefix(lower, seg) || strings.Contains(lower, "/"+seg) {
+			return true
+		}
+	}
+	return false
 }
 
 func severityWeight(sev domain.HotspotSeverity) int {

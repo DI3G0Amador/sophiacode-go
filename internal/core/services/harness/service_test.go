@@ -171,7 +171,7 @@ func TestSyncIdempotentPreservesCustomContent(t *testing.T) {
 		},
 	}
 	reg := &memMCPRegistry{
-		env: []domain.MCPServer{{Name: "synfrac", URL: "https://mcp.example.com", Scope: domain.MCPScopeEnvironment, ReadOnly: true}},
+		env: []domain.MCPServer{{Name: "remote-mcp", URL: "https://mcp.example.com", Scope: domain.MCPScopeEnvironment, ReadOnly: true}},
 	}
 
 	svc := NewService(hs, rs, cs, reg)

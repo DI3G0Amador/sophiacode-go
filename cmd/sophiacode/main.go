@@ -17,7 +17,7 @@ import (
 )
 
 // version is overridden at build time via -ldflags="-X main.version=...".
-var version = "0.2.2"
+var version = "0.2.3"
 
 type apiServerRunner struct {
 	version    string
