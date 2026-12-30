@@ -56,6 +56,7 @@ type SpecsService interface {
 	List(rootDir, statusFilter string) ([]domain.SpecSummary, error)
 	Get(rootDir, slug string) (*domain.SpecBoard, error)
 	Create(rootDir string, board domain.SpecBoard) (*domain.SpecBoard, error)
+	Generate(ctx context.Context, opts domain.TaskGenerateOptions) (*domain.TaskGenerateResult, error)
 	Update(rootDir, slug string, board domain.SpecBoard) (*domain.SpecBoard, error)
 	Archive(rootDir, slug string) error
 }
@@ -87,7 +88,7 @@ type Server struct {
 // NewServer constructs the HTTP API Server and registers all routes.
 func NewServer(deps Deps) *Server {
 	if strings.TrimSpace(deps.Version) == "" {
-		deps.Version = "0.2.3"
+		deps.Version = "0.3.0"
 	}
 	s := &Server{
 		deps:   deps,
@@ -177,6 +178,7 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("GET /api/v1/specs", s.handleListSpecs)
 	s.mux.HandleFunc("POST /api/v1/specs", s.handleCreateSpec)
+	s.mux.HandleFunc("POST /api/v1/specs/generate", s.handleGenerateSpec)
 	s.mux.HandleFunc("GET /api/v1/specs/{slug}", s.handleGetSpec)
 	s.mux.HandleFunc("PUT /api/v1/specs/{slug}", s.handlePutSpec)
 	s.mux.HandleFunc("POST /api/v1/specs/{slug}/archive", s.handleArchiveSpec)
@@ -569,6 +571,26 @@ func (s *Server) handleCreateSpec(w http.ResponseWriter, r *http.Request) {
 	}
 	s.broker.Publish("spec_created", ".agents/specs/active/"+created.Slug)
 	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleGenerateSpec(w http.ResponseWriter, r *http.Request) {
+	var body domain.TaskGenerateOptions
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	body.RootDir = s.deps.RootDir
+
+	res, err := s.deps.Specs.Generate(r.Context(), body)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	if res.Saved && res.Board != nil {
+		s.broker.Publish("spec_created", ".agents/specs/active/"+res.Board.Slug)
+		writeJSON(w, http.StatusCreated, res)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleGetSpec(w http.ResponseWriter, r *http.Request) {

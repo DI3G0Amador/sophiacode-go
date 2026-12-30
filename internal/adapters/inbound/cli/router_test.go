@@ -237,7 +237,7 @@ func TestRouterExecute(t *testing.T) {
 			name:           "Version command",
 			args:           []string{"version"},
 			wantCode:       ExitOK,
-			wantOutContain: "SophiaCode v0.2.3",
+			wantOutContain: "SophiaCode v0.3.0",
 		},
 		{
 			name:     "Empty argument list",
@@ -515,4 +515,146 @@ func TestRouterServeCommand(t *testing.T) {
 			t.Fatalf("expected Portuguese help output:\n%s", out.String())
 		}
 	})
+}
+
+type fakeTaskManager struct {
+	genCalled     bool
+	listCalled    bool
+	getCalled     bool
+	moveCalled    bool
+	toggleCalled  bool
+	archiveCalled bool
+
+	lastGenOpts domain.TaskGenerateOptions
+	lastSlug    string
+	lastTaskID  string
+	lastCol     domain.TaskColumn
+	lastSubID   string
+	lastDone    bool
+	err         error
+}
+
+func (f *fakeTaskManager) Generate(_ context.Context, opts domain.TaskGenerateOptions) (*domain.TaskGenerateResult, error) {
+	f.genCalled = true
+	f.lastGenOpts = opts
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &domain.TaskGenerateResult{
+		Board: &domain.SpecBoard{
+			Slug:   "oauth-login",
+			Title:  "OAuth Login",
+			Status: domain.SpecStatusActive,
+			Tasks: []domain.SpecTask{
+				{
+					ID:          "T-1",
+					Title:       "Align contracts",
+					Column:      domain.ColumnTodo,
+					RiskTier:    domain.RiskTier2,
+					TargetFiles: []string{"auth/oauth.go"},
+					Subtasks:    []domain.Subtask{{ID: "ST-1.1", Title: "Review rules", Done: false}},
+				},
+			},
+		},
+		MatchedFiles: []string{"auth/oauth.go"},
+		Saved:        !opts.DryRun,
+	}, nil
+}
+
+func (f *fakeTaskManager) List(_, _ string) ([]domain.SpecSummary, error) {
+	f.listCalled = true
+	if f.err != nil {
+		return nil, f.err
+	}
+	return []domain.SpecSummary{
+		{Slug: "oauth-login", Title: "OAuth Login", Status: domain.SpecStatusActive, TaskCount: 1, DoneCount: 0},
+	}, nil
+}
+
+func (f *fakeTaskManager) Get(_, slug string) (*domain.SpecBoard, error) {
+	f.getCalled = true
+	f.lastSlug = slug
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &domain.SpecBoard{Slug: slug, Title: "OAuth Login", Status: domain.SpecStatusActive}, nil
+}
+
+func (f *fakeTaskManager) MoveTask(_, slug, taskID string, col domain.TaskColumn) (*domain.SpecBoard, error) {
+	f.moveCalled = true
+	f.lastSlug = slug
+	f.lastTaskID = taskID
+	f.lastCol = col
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &domain.SpecBoard{Slug: slug}, nil
+}
+
+func (f *fakeTaskManager) ToggleSubtask(_, slug, subID string, done bool) (*domain.SpecBoard, error) {
+	f.toggleCalled = true
+	f.lastSlug = slug
+	f.lastSubID = subID
+	f.lastDone = done
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &domain.SpecBoard{Slug: slug}, nil
+}
+
+func (f *fakeTaskManager) Archive(_, slug string) error {
+	f.archiveCalled = true
+	f.lastSlug = slug
+	return f.err
+}
+
+func TestRouterTaskSubcommands(t *testing.T) {
+	var out, errOut bytes.Buffer
+	ft := &fakeTaskManager{}
+	r := NewRouter(&fakeMapper{}, &fakeInitializer{}, &fakeHarness{}, &fakeServer{}, nil, &out, &errOut)
+	r.SetTaskManager(ft)
+
+	if code := r.Execute([]string{"task", "new", "--dir", "./repo", "--no-ai", "--dry-run", "Implement", "OAuth", "login"}); code != ExitOK || !ft.genCalled {
+		t.Fatalf("task new failed: code=%d stderr=%s", code, errOut.String())
+	}
+	if !ft.lastGenOpts.NoAI || !ft.lastGenOpts.DryRun || ft.lastGenOpts.Request != "Implement OAuth login" {
+		t.Fatalf("unexpected generate opts: %+v", ft.lastGenOpts)
+	}
+	if !strings.Contains(out.String(), "TIER2") || !strings.Contains(out.String(), "dry-run") {
+		t.Errorf("unexpected task new output:\n%s", out.String())
+	}
+
+	out.Reset()
+	if code := r.Execute([]string{"task", "list"}); code != ExitOK || !ft.listCalled {
+		t.Fatalf("task list failed: code=%d", code)
+	}
+	if !strings.Contains(out.String(), "oauth-login") {
+		t.Errorf("expected oauth-login in list output:\n%s", out.String())
+	}
+
+	if code := r.Execute([]string{"task", "show", "oauth-login"}); code != ExitOK || !ft.getCalled || ft.lastSlug != "oauth-login" {
+		t.Fatalf("task show failed: code=%d slug=%s", code, ft.lastSlug)
+	}
+
+	if code := r.Execute([]string{"task", "move", "--slug", "oauth-login", "--id", "T-1", "--to", "in_progress"}); code != ExitOK || !ft.moveCalled || ft.lastCol != domain.ColumnInProgress {
+		t.Fatalf("task move failed: code=%d col=%s", code, ft.lastCol)
+	}
+
+	if code := r.Execute([]string{"task", "check", "--slug", "oauth-login", "--subtask", "ST-1.1"}); code != ExitOK || !ft.toggleCalled || !ft.lastDone {
+		t.Fatalf("task check failed: code=%d done=%v", code, ft.lastDone)
+	}
+
+	if code := r.Execute([]string{"task", "archive", "oauth-login"}); code != ExitOK || !ft.archiveCalled {
+		t.Fatalf("task archive failed: code=%d", code)
+	}
+
+	if code := r.Execute([]string{"task", "new"}); code != ExitUsage {
+		t.Fatalf("expected ExitUsage for empty task new, got %d", code)
+	}
+	if code := r.Execute([]string{"task", "move", "--slug", "x"}); code != ExitUsage {
+		t.Fatalf("expected ExitUsage for missing move flags, got %d", code)
+	}
+	if code := r.Execute([]string{"task", "bogus"}); code != ExitUsage {
+		t.Fatalf("expected ExitUsage for unknown task subcommand, got %d", code)
+	}
 }

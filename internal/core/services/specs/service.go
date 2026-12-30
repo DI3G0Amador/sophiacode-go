@@ -9,10 +9,20 @@ import (
 	"github.com/DI3G0Amador/sophiacode-go/internal/core/ports"
 )
 
-// Service manages feature specs, Kanban boards, and markdown checklists under .agents/specs/.
+// Mapper defines the minimal repository mapping port used when graph.json is missing.
+type Mapper interface {
+	MapRepo(opts domain.MapOptions) (*domain.MapResult, error)
+}
+
+// Service manages feature specs, Kanban boards, task generation, and markdown checklists under .agents/specs/.
 type Service struct {
-	store ports.SpecStore
-	now   func() time.Time
+	store       ports.SpecStore
+	graphStore  ports.GraphStore
+	mapper      Mapper
+	configStore ports.ConfigStore
+	rulesStore  ports.RulesStore
+	aiFactory   ports.AIProviderFactory
+	now         func() time.Time
 }
 
 // NewService constructs a specs Service.
@@ -21,6 +31,21 @@ func NewService(store ports.SpecStore) *Service {
 		store: store,
 		now:   time.Now,
 	}
+}
+
+// SetGeneratorDeps wires optional dependencies required by Generate (graph, mapper fallback, config, rules, BYOK AI).
+func (s *Service) SetGeneratorDeps(
+	graphStore ports.GraphStore,
+	mapperSvc Mapper,
+	configStore ports.ConfigStore,
+	rulesStore ports.RulesStore,
+	aiFactory ports.AIProviderFactory,
+) {
+	s.graphStore = graphStore
+	s.mapper = mapperSvc
+	s.configStore = configStore
+	s.rulesStore = rulesStore
+	s.aiFactory = aiFactory
 }
 
 // List returns summaries of specs filtered optionally by "active" or "archived".
@@ -89,7 +114,7 @@ func (s *Service) Create(rootDir string, board domain.SpecBoard) (*domain.SpecBo
 		board.Status = domain.SpecStatusActive
 	}
 	if strings.TrimSpace(board.SpecContent) == "" {
-		board.SpecContent = fmt.Sprintf("# %s\n\n## Objetivo\n\n## Critérios de Aceite\n- WHEN ... THEN ... SHALL ...\n", board.Title)
+		board.SpecContent = fmt.Sprintf("# %s\n\n## Objective\n\n## Acceptance Criteria\n- WHEN ... THEN ... SHALL ...\n", board.Title)
 	}
 	if err := validateTasks(board.Tasks); err != nil {
 		return nil, err
@@ -99,7 +124,7 @@ func (s *Service) Create(rootDir string, board domain.SpecBoard) (*domain.SpecBo
 	}
 	board.UpdatedAt = s.now().UTC()
 
-	md := RenderTasksMarkdown(&board)
+	md := RenderTasksMarkdownWithLang(&board, s.resolveProjectLang(rootDir, ""))
 	if err := s.store.SaveSpec(rootDir, &board, md); err != nil {
 		return nil, err
 	}
@@ -131,11 +156,95 @@ func (s *Service) Update(rootDir, slug string, board domain.SpecBoard) (*domain.
 	}
 	board.UpdatedAt = s.now().UTC()
 
-	md := RenderTasksMarkdown(&board)
+	md := RenderTasksMarkdownWithLang(&board, s.resolveProjectLang(rootDir, ""))
 	if err := s.store.SaveSpec(rootDir, &board, md); err != nil {
 		return nil, err
 	}
 	return &board, nil
+}
+
+// MoveTask updates the Kanban column of a task by ID (case-insensitive) and regenerates tasks.md.
+func (s *Service) MoveTask(rootDir, slug, taskID string, column domain.TaskColumn) (*domain.SpecBoard, error) {
+	if strings.TrimSpace(rootDir) == "" {
+		return nil, fmt.Errorf("root directory is required")
+	}
+	if strings.TrimSpace(slug) == "" {
+		return nil, fmt.Errorf("spec slug is required")
+	}
+	if strings.TrimSpace(taskID) == "" {
+		return nil, fmt.Errorf("task id is required")
+	}
+	if !domain.ValidTaskColumn(column) {
+		return nil, fmt.Errorf("invalid column %q", column)
+	}
+
+	board, err := s.store.LoadSpec(rootDir, slug)
+	if err != nil {
+		return nil, err
+	}
+
+	found := false
+	target := strings.TrimSpace(taskID)
+	for i := range board.Tasks {
+		if strings.EqualFold(board.Tasks[i].ID, target) {
+			board.Tasks[i].Column = column
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("task %q not found in spec %q", taskID, slug)
+	}
+
+	board.UpdatedAt = s.now().UTC()
+	md := RenderTasksMarkdownWithLang(board, s.resolveProjectLang(rootDir, ""))
+	if err := s.store.SaveSpec(rootDir, board, md); err != nil {
+		return nil, err
+	}
+	return board, nil
+}
+
+// ToggleSubtask marks a subtask done or undone by ID (case-insensitive) and regenerates tasks.md.
+func (s *Service) ToggleSubtask(rootDir, slug, subtaskID string, done bool) (*domain.SpecBoard, error) {
+	if strings.TrimSpace(rootDir) == "" {
+		return nil, fmt.Errorf("root directory is required")
+	}
+	if strings.TrimSpace(slug) == "" {
+		return nil, fmt.Errorf("spec slug is required")
+	}
+	if strings.TrimSpace(subtaskID) == "" {
+		return nil, fmt.Errorf("subtask id is required")
+	}
+
+	board, err := s.store.LoadSpec(rootDir, slug)
+	if err != nil {
+		return nil, err
+	}
+
+	found := false
+	target := strings.TrimSpace(subtaskID)
+	for i := range board.Tasks {
+		for j := range board.Tasks[i].Subtasks {
+			if strings.EqualFold(board.Tasks[i].Subtasks[j].ID, target) {
+				board.Tasks[i].Subtasks[j].Done = done
+				found = true
+				break
+			}
+		}
+		if found {
+			break
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("subtask %q not found in spec %q", subtaskID, slug)
+	}
+
+	board.UpdatedAt = s.now().UTC()
+	md := RenderTasksMarkdownWithLang(board, s.resolveProjectLang(rootDir, ""))
+	if err := s.store.SaveSpec(rootDir, board, md); err != nil {
+		return nil, err
+	}
+	return board, nil
 }
 
 // Archive moves an active spec to .agents/specs/archive/.
@@ -146,15 +255,30 @@ func (s *Service) Archive(rootDir, slug string) error {
 	return s.store.ArchiveSpec(rootDir, slug)
 }
 
-// RenderTasksMarkdown renders a clean human/agent-readable checklist from a SpecBoard.
+// RenderTasksMarkdown renders a clean human/agent-readable checklist from a SpecBoard in English.
 func RenderTasksMarkdown(board *domain.SpecBoard) string {
+	return RenderTasksMarkdownWithLang(board, domain.LangEN)
+}
+
+// RenderTasksMarkdownWithLang renders a human/agent-readable checklist in the requested language.
+func RenderTasksMarkdownWithLang(board *domain.SpecBoard, lang domain.Lang) string {
+	pt := lang.IsPT()
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Tarefas — %s\n\n", board.Title)
+
+	if pt {
+		fmt.Fprintf(&b, "# Tarefas — %s\n\n", board.Title)
+	} else {
+		fmt.Fprintf(&b, "# Tasks — %s\n\n", board.Title)
+	}
 	fmt.Fprintf(&b, "- **Slug:** `%s`\n", board.Slug)
 	fmt.Fprintf(&b, "- **Status:** `%s`\n\n", board.Status)
 
 	if len(board.Tasks) == 0 {
-		b.WriteString("_Nenhuma tarefa cadastrada._\n")
+		if pt {
+			b.WriteString("_Nenhuma tarefa cadastrada._\n")
+		} else {
+			b.WriteString("_No tasks registered._\n")
+		}
 		return b.String()
 	}
 
@@ -164,14 +288,45 @@ func RenderTasksMarkdown(board *domain.SpecBoard) string {
 			col = domain.ColumnTodo
 		}
 		fmt.Fprintf(&b, "## [%s] %s (%s)\n", t.ID, t.Title, col)
+		if t.RiskTier != "" {
+			if pt {
+				fmt.Fprintf(&b, "- **Risco:** `%s`\n", t.RiskTier)
+			} else {
+				fmt.Fprintf(&b, "- **Risk Tier:** `%s`\n", t.RiskTier)
+			}
+		}
 		if strings.TrimSpace(t.Priority) != "" {
-			fmt.Fprintf(&b, "- **Prioridade:** %s\n", strings.TrimSpace(t.Priority))
+			if pt {
+				fmt.Fprintf(&b, "- **Prioridade:** %s\n", strings.TrimSpace(t.Priority))
+			} else {
+				fmt.Fprintf(&b, "- **Priority:** %s\n", strings.TrimSpace(t.Priority))
+			}
 		}
 		if len(t.TargetFiles) > 0 {
-			fmt.Fprintf(&b, "- **Arquivos:** %s\n", strings.Join(t.TargetFiles, ", "))
+			if pt {
+				fmt.Fprintf(&b, "- **Arquivos:** %s\n", strings.Join(t.TargetFiles, ", "))
+			} else {
+				fmt.Fprintf(&b, "- **Target files:** %s\n", strings.Join(t.TargetFiles, ", "))
+			}
 		}
 		if strings.TrimSpace(t.Description) != "" {
-			fmt.Fprintf(&b, "- **Descrição:** %s\n", strings.TrimSpace(t.Description))
+			if pt {
+				fmt.Fprintf(&b, "- **Descrição:** %s\n", strings.TrimSpace(t.Description))
+			} else {
+				fmt.Fprintf(&b, "- **Description:** %s\n", strings.TrimSpace(t.Description))
+			}
+		}
+		if len(t.PreservationNotes) > 0 {
+			label := "Preservation"
+			if pt {
+				label = "Preservação"
+			}
+			for _, note := range t.PreservationNotes {
+				trimmed := strings.TrimSpace(note)
+				if trimmed != "" {
+					fmt.Fprintf(&b, "- **%s:** %s\n", label, trimmed)
+				}
+			}
 		}
 		for _, st := range t.Subtasks {
 			mark := " "
@@ -183,6 +338,18 @@ func RenderTasksMarkdown(board *domain.SpecBoard) string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+func (s *Service) resolveProjectLang(rootDir, override string) domain.Lang {
+	if strings.TrimSpace(override) != "" {
+		return domain.NormalizeLang(override)
+	}
+	if s.configStore != nil && strings.TrimSpace(rootDir) != "" {
+		if cfg, err := s.configStore.LoadConfig(rootDir); err == nil && cfg != nil && strings.TrimSpace(cfg.Lang) != "" {
+			return domain.NormalizeLang(cfg.Lang)
+		}
+	}
+	return domain.LangEN
 }
 
 func validateTasks(tasks []domain.SpecTask) error {
@@ -198,6 +365,14 @@ func validateTasks(tasks []domain.SpecTask) error {
 		}
 		if !domain.ValidTaskColumn(tasks[i].Column) {
 			return fmt.Errorf("invalid column %q on task %s", tasks[i].Column, tasks[i].ID)
+		}
+		if !domain.ValidRiskTier(tasks[i].RiskTier) {
+			return fmt.Errorf("invalid risk tier %q on task %s", tasks[i].RiskTier, tasks[i].ID)
+		}
+		for j := range tasks[i].Subtasks {
+			if strings.TrimSpace(tasks[i].Subtasks[j].ID) == "" {
+				tasks[i].Subtasks[j].ID = fmt.Sprintf("ST-%d.%d", i+1, j+1)
+			}
 		}
 	}
 	return nil
@@ -219,5 +394,9 @@ func slugify(raw string) string {
 			}
 		}
 	}
-	return strings.Trim(b.String(), "-")
+	slug := strings.Trim(b.String(), "-")
+	if len(slug) > 48 {
+		slug = strings.Trim(slug[:48], "-")
+	}
+	return slug
 }

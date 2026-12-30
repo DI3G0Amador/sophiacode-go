@@ -43,17 +43,33 @@ type ServerRunner interface {
 	Serve(ctx context.Context, rootDir, addr string) error
 }
 
+// TaskManager defines Phase 5 spec/task/subtask generation and lifecycle operations.
+type TaskManager interface {
+	Generate(ctx context.Context, opts domain.TaskGenerateOptions) (*domain.TaskGenerateResult, error)
+	List(rootDir, statusFilter string) ([]domain.SpecSummary, error)
+	Get(rootDir, slug string) (*domain.SpecBoard, error)
+	MoveTask(rootDir, slug, taskID string, column domain.TaskColumn) (*domain.SpecBoard, error)
+	ToggleSubtask(rootDir, slug, subtaskID string, done bool) (*domain.SpecBoard, error)
+	Archive(rootDir, slug string) error
+}
+
 // Router dispatches CLI commands and maps results to POSIX exit codes.
 type Router struct {
 	mapper      Mapper
 	initializer Initializer
 	harness     HarnessManager
+	tasks       TaskManager
 	server      ServerRunner
 	prompter    ports.Prompter
 	out         io.Writer
 	errOut      io.Writer
 	version     string
 	defaultLang string
+}
+
+// SetTaskManager wires the optional Phase 5 TaskManager used by `sophiacode task`.
+func (r *Router) SetTaskManager(tm TaskManager) {
+	r.tasks = tm
 }
 
 // NewRouter constructs a CLI Router.
@@ -73,7 +89,7 @@ func NewRouter(
 		prompter:    prompter,
 		out:         out,
 		errOut:      errOut,
-		version:     "0.2.3",
+		version:     "0.3.0",
 	}
 }
 
@@ -153,6 +169,8 @@ func (r *Router) Execute(args []string) int {
 		return r.runInit(rest)
 	case "harness":
 		return r.runHarness(rest)
+	case "task":
+		return r.runTask(rest)
 	case "serve":
 		return r.runServe(rest)
 	default:
@@ -882,6 +900,482 @@ func (r *Router) runServe(args []string) int {
 	return ExitOK
 }
 
+func (r *Router) runTask(args []string) int {
+	lang := r.resolveLang("")
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return r.runTaskList(args)
+	}
+
+	sub := strings.TrimSpace(args[0])
+	rest := args[1:]
+
+	switch sub {
+	case "new", "generate":
+		return r.runTaskNew(rest)
+	case "list", "ls":
+		return r.runTaskList(rest)
+	case "show", "get":
+		return r.runTaskShow(rest)
+	case "move":
+		return r.runTaskMove(rest)
+	case "check", "toggle":
+		return r.runTaskCheck(rest)
+	case "archive":
+		return r.runTaskArchive(rest)
+	case "help", "-h", "--help":
+		r.printTaskUsage(r.out, lang)
+		return ExitOK
+	default:
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Subcomando task desconhecido: %q\n\n", sub)
+		} else {
+			fmt.Fprintf(r.errOut, "Unknown task subcommand: %q\n\n", sub)
+		}
+		r.printTaskUsage(r.errOut, lang)
+		return ExitUsage
+	}
+}
+
+func (r *Router) runTaskNew(args []string) int {
+	fs := flag.NewFlagSet("task new", flag.ContinueOnError)
+	fs.SetOutput(r.errOut)
+
+	dir := fs.String("dir", ".", "Repository root directory")
+	slug := fs.String("slug", "", "Optional custom spec slug")
+	focus := fs.String("focus", "", "Comma-separated terms to boost candidate files")
+	provider := fs.String("provider", "auto", "AI provider (auto, none, gemini, openai, ollama)")
+	model := fs.String("model", "", "AI model name")
+	noAI := fs.Bool("no-ai", false, "Run local heuristic generator without calling an external LLM")
+	dryRun := fs.Bool("dry-run", false, "Preview spec and tasks without saving files")
+	requestFlag := fs.String("request", "", "Feature or change description")
+	langFlag := fs.String("lang", "", "Output language (en or pt; defaults to SOPHIA_LANG or en)")
+
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	lang := r.resolveLang(*langFlag)
+
+	req := strings.TrimSpace(*requestFlag)
+	if req == "" && fs.NArg() > 0 {
+		req = strings.TrimSpace(strings.Join(fs.Args(), " "))
+	}
+	if req == "" {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro: descreva a feature ou alteração (ex.: sophiacode task new \"implementar login OAuth\")")
+		} else {
+			fmt.Fprintln(r.errOut, "Error: provide a feature or change description (e.g., sophiacode task new \"implement OAuth login\")")
+		}
+		return ExitUsage
+	}
+	if r.tasks == nil {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro interno: task manager não configurado")
+		} else {
+			fmt.Fprintln(r.errOut, "Internal error: task manager is not configured")
+		}
+		return ExitErr
+	}
+
+	res, err := r.tasks.Generate(context.Background(), domain.TaskGenerateOptions{
+		RootDir:    *dir,
+		Request:    req,
+		Slug:       *slug,
+		FocusTerms: splitCSV(*focus),
+		Provider:   *provider,
+		Model:      *model,
+		NoAI:       *noAI,
+		DryRun:     *dryRun,
+		Lang:       string(lang),
+	})
+	if err != nil {
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Erro ao gerar tasks: %v\n", err)
+		} else {
+			fmt.Fprintf(r.errOut, "Error generating tasks: %v\n", err)
+		}
+		return ExitErr
+	}
+
+	r.printTaskGenerateResult(res, lang)
+	return ExitOK
+}
+
+func (r *Router) runTaskList(args []string) int {
+	fs := flag.NewFlagSet("task list", flag.ContinueOnError)
+	fs.SetOutput(r.errOut)
+
+	dir := fs.String("dir", ".", "Repository root directory")
+	statusFilter := fs.String("status", "", "Filter by status (active or archived)")
+	langFlag := fs.String("lang", "", "Output language (en or pt; defaults to SOPHIA_LANG or en)")
+
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	lang := r.resolveLang(*langFlag)
+	if r.tasks == nil {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro interno: task manager não configurado")
+		} else {
+			fmt.Fprintln(r.errOut, "Internal error: task manager is not configured")
+		}
+		return ExitErr
+	}
+
+	summaries, err := r.tasks.List(*dir, *statusFilter)
+	if err != nil {
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Erro ao listar specs: %v\n", err)
+		} else {
+			fmt.Fprintf(r.errOut, "Error listing specs: %v\n", err)
+		}
+		return ExitErr
+	}
+	if len(summaries) == 0 {
+		if lang.IsPT() {
+			fmt.Fprintln(r.out, "Nenhuma spec encontrada em .agents/specs/.")
+		} else {
+			fmt.Fprintln(r.out, "No specs found in .agents/specs/.")
+		}
+		return ExitOK
+	}
+
+	if lang.IsPT() {
+		fmt.Fprintf(r.out, "Specs (%d):\n", len(summaries))
+	} else {
+		fmt.Fprintf(r.out, "Specs (%d):\n", len(summaries))
+	}
+	for _, s := range summaries {
+		fmt.Fprintf(r.out, "  - %-28s [%-8s] %d/%d done — %s\n", s.Slug, s.Status, s.DoneCount, s.TaskCount, s.Title)
+	}
+	return ExitOK
+}
+
+func (r *Router) runTaskShow(args []string) int {
+	fs := flag.NewFlagSet("task show", flag.ContinueOnError)
+	fs.SetOutput(r.errOut)
+
+	dir := fs.String("dir", ".", "Repository root directory")
+	slugFlag := fs.String("slug", "", "Spec slug")
+	langFlag := fs.String("lang", "", "Output language (en or pt; defaults to SOPHIA_LANG or en)")
+
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	lang := r.resolveLang(*langFlag)
+	slug := strings.TrimSpace(*slugFlag)
+	if slug == "" && fs.NArg() > 0 {
+		slug = strings.TrimSpace(fs.Arg(0))
+	}
+	if slug == "" {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro: --slug (ou argumento posicional) é obrigatório")
+		} else {
+			fmt.Fprintln(r.errOut, "Error: --slug (or positional argument) is required")
+		}
+		return ExitUsage
+	}
+	if r.tasks == nil {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro interno: task manager não configurado")
+		} else {
+			fmt.Fprintln(r.errOut, "Internal error: task manager is not configured")
+		}
+		return ExitErr
+	}
+
+	board, err := r.tasks.Get(*dir, slug)
+	if err != nil {
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Erro ao carregar spec: %v\n", err)
+		} else {
+			fmt.Fprintf(r.errOut, "Error loading spec: %v\n", err)
+		}
+		return ExitErr
+	}
+
+	r.printSpecBoard(board, lang)
+	return ExitOK
+}
+
+func (r *Router) runTaskMove(args []string) int {
+	fs := flag.NewFlagSet("task move", flag.ContinueOnError)
+	fs.SetOutput(r.errOut)
+
+	dir := fs.String("dir", ".", "Repository root directory")
+	slug := fs.String("slug", "", "Spec slug")
+	taskID := fs.String("id", "", "Task ID (e.g., T-1)")
+	toCol := fs.String("to", "", "Target column (backlog|todo|in_progress|review|done)")
+	langFlag := fs.String("lang", "", "Output language (en or pt; defaults to SOPHIA_LANG or en)")
+
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	lang := r.resolveLang(*langFlag)
+	if strings.TrimSpace(*slug) == "" || strings.TrimSpace(*taskID) == "" || strings.TrimSpace(*toCol) == "" {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro: --slug, --id e --to são obrigatórios")
+		} else {
+			fmt.Fprintln(r.errOut, "Error: --slug, --id, and --to are required")
+		}
+		return ExitUsage
+	}
+	if r.tasks == nil {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro interno: task manager não configurado")
+		} else {
+			fmt.Fprintln(r.errOut, "Internal error: task manager is not configured")
+		}
+		return ExitErr
+	}
+
+	col := domain.TaskColumn(strings.ToLower(strings.TrimSpace(*toCol)))
+	if _, err := r.tasks.MoveTask(*dir, *slug, *taskID, col); err != nil {
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Erro ao mover tarefa: %v\n", err)
+		} else {
+			fmt.Fprintf(r.errOut, "Error moving task: %v\n", err)
+		}
+		return ExitErr
+	}
+	if lang.IsPT() {
+		fmt.Fprintf(r.out, "Tarefa %s movida para %s (%s)\n", strings.ToUpper(strings.TrimSpace(*taskID)), col, strings.TrimSpace(*slug))
+	} else {
+		fmt.Fprintf(r.out, "Task %s moved to %s (%s)\n", strings.ToUpper(strings.TrimSpace(*taskID)), col, strings.TrimSpace(*slug))
+	}
+	return ExitOK
+}
+
+func (r *Router) runTaskCheck(args []string) int {
+	fs := flag.NewFlagSet("task check", flag.ContinueOnError)
+	fs.SetOutput(r.errOut)
+
+	dir := fs.String("dir", ".", "Repository root directory")
+	slug := fs.String("slug", "", "Spec slug")
+	subtaskID := fs.String("subtask", "", "Subtask ID (e.g., ST-1.1)")
+	undone := fs.Bool("undone", false, "Mark subtask as not done")
+	langFlag := fs.String("lang", "", "Output language (en or pt; defaults to SOPHIA_LANG or en)")
+
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	lang := r.resolveLang(*langFlag)
+	if strings.TrimSpace(*slug) == "" || strings.TrimSpace(*subtaskID) == "" {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro: --slug e --subtask são obrigatórios")
+		} else {
+			fmt.Fprintln(r.errOut, "Error: --slug and --subtask are required")
+		}
+		return ExitUsage
+	}
+	if r.tasks == nil {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro interno: task manager não configurado")
+		} else {
+			fmt.Fprintln(r.errOut, "Internal error: task manager is not configured")
+		}
+		return ExitErr
+	}
+
+	done := !*undone
+	if _, err := r.tasks.ToggleSubtask(*dir, *slug, *subtaskID, done); err != nil {
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Erro ao atualizar subtask: %v\n", err)
+		} else {
+			fmt.Fprintf(r.errOut, "Error updating subtask: %v\n", err)
+		}
+		return ExitErr
+	}
+
+	state := "done"
+	if !done {
+		state = "todo"
+	}
+	if lang.IsPT() {
+		fmt.Fprintf(r.out, "Subtask %s marcada como %s (%s)\n", strings.ToUpper(strings.TrimSpace(*subtaskID)), state, strings.TrimSpace(*slug))
+	} else {
+		fmt.Fprintf(r.out, "Subtask %s marked %s (%s)\n", strings.ToUpper(strings.TrimSpace(*subtaskID)), state, strings.TrimSpace(*slug))
+	}
+	return ExitOK
+}
+
+func (r *Router) runTaskArchive(args []string) int {
+	fs := flag.NewFlagSet("task archive", flag.ContinueOnError)
+	fs.SetOutput(r.errOut)
+
+	dir := fs.String("dir", ".", "Repository root directory")
+	slugFlag := fs.String("slug", "", "Spec slug")
+	langFlag := fs.String("lang", "", "Output language (en or pt; defaults to SOPHIA_LANG or en)")
+
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	lang := r.resolveLang(*langFlag)
+	slug := strings.TrimSpace(*slugFlag)
+	if slug == "" && fs.NArg() > 0 {
+		slug = strings.TrimSpace(fs.Arg(0))
+	}
+	if slug == "" {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro: --slug (ou argumento posicional) é obrigatório")
+		} else {
+			fmt.Fprintln(r.errOut, "Error: --slug (or positional argument) is required")
+		}
+		return ExitUsage
+	}
+	if r.tasks == nil {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro interno: task manager não configurado")
+		} else {
+			fmt.Fprintln(r.errOut, "Internal error: task manager is not configured")
+		}
+		return ExitErr
+	}
+
+	if err := r.tasks.Archive(*dir, slug); err != nil {
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Erro ao arquivar spec: %v\n", err)
+		} else {
+			fmt.Fprintf(r.errOut, "Error archiving spec: %v\n", err)
+		}
+		return ExitErr
+	}
+	if lang.IsPT() {
+		fmt.Fprintf(r.out, "Spec %q arquivada em .agents/specs/archive/%s\n", slug, slug)
+	} else {
+		fmt.Fprintf(r.out, "Spec %q archived to .agents/specs/archive/%s\n", slug, slug)
+	}
+	return ExitOK
+}
+
+func (r *Router) printTaskGenerateResult(res *domain.TaskGenerateResult, lang domain.Lang) {
+	if res == nil || res.Board == nil {
+		return
+	}
+	pt := lang.IsPT()
+	b := res.Board
+
+	mode := "local heuristic (offline)"
+	if pt {
+		mode = "heurístico local (offline)"
+	}
+	if res.UsedAI {
+		mode = "BYOK AI"
+		if pt {
+			mode = "IA BYOK"
+		}
+	}
+
+	if pt {
+		state := "dry-run (nenhum arquivo gravado)"
+		if res.Saved {
+			state = fmt.Sprintf("salvo em .agents/specs/active/%s/", b.Slug)
+		}
+		fmt.Fprintf(r.out, "SophiaCode Spec (%s) — %s\n", b.Slug, state)
+		fmt.Fprintf(r.out, "  Título: %s | Modo: %s | Tarefas: %d\n", b.Title, mode, len(b.Tasks))
+		if res.AIWarning != "" {
+			fmt.Fprintf(r.out, "  Aviso IA: %s\n", res.AIWarning)
+		}
+		if len(res.MatchedFiles) > 0 {
+			fmt.Fprintf(r.out, "  Arquivos-alvo detectados: %s\n", strings.Join(res.MatchedFiles, ", "))
+		}
+		if len(res.ProtectedHits) > 0 {
+			fmt.Fprintf(r.out, "  ! Legado protegido: %s\n", strings.Join(res.ProtectedHits, ", "))
+		}
+		if len(res.Tier2ContractHits) > 0 {
+			fmt.Fprintf(r.out, "  ! Contratos Tier 2: %s\n", strings.Join(res.Tier2ContractHits, ", "))
+		}
+		if res.FrontendUIReuseTip {
+			fmt.Fprintln(r.out, "  Dica UI: reutilize primitivos existentes em components/ui/ antes de criar novos.")
+		}
+	} else {
+		state := "dry-run (no files written)"
+		if res.Saved {
+			state = fmt.Sprintf("saved to .agents/specs/active/%s/", b.Slug)
+		}
+		fmt.Fprintf(r.out, "SophiaCode Spec (%s) — %s\n", b.Slug, state)
+		fmt.Fprintf(r.out, "  Title: %s | Mode: %s | Tasks: %d\n", b.Title, mode, len(b.Tasks))
+		if res.AIWarning != "" {
+			fmt.Fprintf(r.out, "  AI Warning: %s\n", res.AIWarning)
+		}
+		if len(res.MatchedFiles) > 0 {
+			fmt.Fprintf(r.out, "  Matched files: %s\n", strings.Join(res.MatchedFiles, ", "))
+		}
+		if len(res.ProtectedHits) > 0 {
+			fmt.Fprintf(r.out, "  ! Protected legacy: %s\n", strings.Join(res.ProtectedHits, ", "))
+		}
+		if len(res.Tier2ContractHits) > 0 {
+			fmt.Fprintf(r.out, "  ! Tier 2 contracts: %s\n", strings.Join(res.Tier2ContractHits, ", "))
+		}
+		if res.FrontendUIReuseTip {
+			fmt.Fprintln(r.out, "  UI tip: reuse existing primitives in components/ui/ before creating new ones.")
+		}
+	}
+
+	fmt.Fprintln(r.out)
+	r.printSpecBoard(b, lang)
+}
+
+func (r *Router) printSpecBoard(b *domain.SpecBoard, lang domain.Lang) {
+	if b == nil {
+		return
+	}
+	fmt.Fprintf(r.out, "Spec: %s (%s) [%s]\n", b.Title, b.Slug, b.Status)
+	for _, t := range b.Tasks {
+		tier := ""
+		if t.RiskTier != "" {
+			tier = fmt.Sprintf(" [%s]", strings.ToUpper(string(t.RiskTier)))
+		}
+		fmt.Fprintf(r.out, "  - [%s] %s (%s)%s\n", t.ID, t.Title, t.Column, tier)
+		if len(t.TargetFiles) > 0 {
+			label := "Files"
+			if lang.IsPT() {
+				label = "Arquivos"
+			}
+			fmt.Fprintf(r.out, "      %s: %s\n", label, strings.Join(t.TargetFiles, ", "))
+		}
+		for _, note := range t.PreservationNotes {
+			fmt.Fprintf(r.out, "      ! %s\n", note)
+		}
+		for _, st := range t.Subtasks {
+			mark := " "
+			if st.Done {
+				mark = "x"
+			}
+			fmt.Fprintf(r.out, "      [%s] %s %s\n", mark, st.ID, st.Title)
+		}
+	}
+}
+
+func (r *Router) printTaskUsage(w io.Writer, lang domain.Lang) {
+	if lang.IsPT() {
+		fmt.Fprint(w, `Uso: sophiacode task <subcomando> [flags]
+
+Subcomandos:
+  new     [--dir .] [--slug S] [--focus a,b] [--no-ai] [--dry-run] "<feature>"
+          Quebra uma feature/alteração em Spec + Tasks verticais + Subtasks
+  list    [--dir .] [--status active|archived]     Lista specs e progresso
+  show    [--dir .] <slug>                         Exibe tasks, risco, preservação e subtasks
+  move    [--dir .] --slug S --id T-1 --to COL     Move task (backlog|todo|in_progress|review|done)
+  check   [--dir .] --slug S --subtask ST-1.1 [--undone]
+          Marca ou desmarca uma subtask em tasks.json e tasks.md
+  archive [--dir .] <slug>                         Move spec para .agents/specs/archive/
+`)
+		return
+	}
+	fmt.Fprint(w, `Usage: sophiacode task <subcommand> [flags]
+
+Subcommands:
+  new     [--dir .] [--slug S] [--focus a,b] [--no-ai] [--dry-run] "<feature>"
+          Decompose a feature or change into a Spec + vertical Tasks + Subtasks
+  list    [--dir .] [--status active|archived]     List specs and task progress
+  show    [--dir .] <slug>                         Show tasks, risk tier, preservation notes & subtasks
+  move    [--dir .] --slug S --id T-1 --to COL     Move task (backlog|todo|in_progress|review|done)
+  check   [--dir .] --slug S --subtask ST-1.1 [--undone]
+          Mark or unmark a subtask in tasks.json and tasks.md
+  archive [--dir .] <slug>                         Move spec to .agents/specs/archive/
+`)
+}
+
 func (r *Router) printHarnessUsage(w io.Writer, lang domain.Lang) {
 	if lang.IsPT() {
 		fmt.Fprint(w, `Uso: sophiacode harness <subcomando> [flags]
@@ -924,6 +1418,8 @@ Comandos disponíveis:
             Flags: --dir, --budget, --focus, --include-tests, --dry-run, --lang
   harness   Gerencia .agents/ (rules, skills, lessons), pontes (AGENTS/CLAUDE/Cursor), MCPs e orçamento
             Subcomandos: status | sync | lesson | mcp (list|add|remove)
+  task      Gera e gerencia specs, tasks verticais e subtasks em .agents/specs/
+            Subcomandos: new | list | show | move | check | archive
   serve     Inicia a API REST JSON + SSE local para consumo da Web UI
             Flags: --dir (.), --addr (127.0.0.1:4173), --lang
   version   Exibe a versão do SophiaCode
@@ -945,6 +1441,8 @@ Available commands:
             Flags: --dir, --budget, --focus, --include-tests, --dry-run, --lang
   harness   Manage .agents/ (rules, skills, lessons), bridges (AGENTS/CLAUDE/Cursor), MCPs & budget
             Subcommands: status | sync | lesson | mcp (list|add|remove)
+  task      Generate and manage specs, vertical tasks & subtasks under .agents/specs/
+            Subcommands: new | list | show | move | check | archive
   serve     Start the local REST JSON + SSE API server for Web UI consumption
             Flags: --dir (.), --addr (127.0.0.1:4173), --lang
   version   Print the SophiaCode version

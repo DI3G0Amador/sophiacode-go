@@ -4,6 +4,17 @@ All notable changes to **SophiaCode (Go Edition)** will be documented in this fi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-30
+
+### Added
+- **Phase 5 — Spec, Vertical Task & Subtask Generator (`sophiacode task`):**
+  - Added `RiskTier` (`tier0` / `tier1` / `tier2`), `PreservationNotes`, `TaskGenerateOptions`, and `TaskGenerateResult` to `internal/core/domain/spec.go`.
+  - Implemented `specs.Service.Generate` (offline heuristic breakdown + optional BYOK AI enrichment with automatic fallback and mechanical preservation enforcement), `MoveTask`, and `ToggleSubtask` in `internal/core/services/specs/`.
+  - Auto-maps the repository in memory when `.sophiacode/graph.json` does not exist yet, flags protected legacy hits, Tier 2 contract surfaces (`ports/`, `migrations/*.sql`, OpenAPI), and frontend UI component reuse tips.
+  - Added `sophiacode task` CLI subcommands (`new`, `list`, `show`, `move`, `check`, `archive`) with English default and `--lang pt` support.
+  - Exposed `POST /api/v1/specs/generate` on the local REST API (publishing SSE `spec_created` when saved).
+  - Updated `RenderTasksMarkdownWithLang` to display `Risk Tier` and `Preservation` notes in `tasks.md`.
+
 ## [0.2.3] - 2026-12-23
 
 ### Fixed

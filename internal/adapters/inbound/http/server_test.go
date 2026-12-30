@@ -42,6 +42,7 @@ func setupTestHTTPServer(t *testing.T) (*httptest.Server, string) {
 	discSvc := discovery.NewService(mapSvc, store, store, store, ai.NewBYOKFactory())
 	harnessSvc := harness.NewService(store, store, store, mcpReg)
 	specsSvc := specs.NewService(store)
+	specsSvc.SetGeneratorDeps(store, mapSvc, store, store, ai.NewBYOKFactory())
 
 	apiSrv := NewServer(Deps{
 		RootDir:        root,
@@ -270,4 +271,27 @@ func TestHTTPServerEndToEndCRUDAndSSE(t *testing.T) {
 		t.Fatalf("expected SSE rule_updated event, got (%q, %v)", evtLine, err)
 	}
 	sseCancel()
+
+	// 9. Phase 5: POST /api/v1/specs/generate detects protected tax.go and tags tier2
+	genResp := doJSONRequest(t, http.MethodPost, ts.URL+"/api/v1/specs/generate", map[string]any{
+		"request": "Adjust tax calculation logic",
+		"noAi":    true,
+	})
+	defer genResp.Body.Close()
+	if genResp.StatusCode != http.StatusCreated {
+		t.Fatalf("generate spec status = %d, want 201", genResp.StatusCode)
+	}
+	var genRes domain.TaskGenerateResult
+	if err := json.NewDecoder(genResp.Body).Decode(&genRes); err != nil {
+		t.Fatalf("decode generate result: %v", err)
+	}
+	if !genRes.Saved || genRes.Board == nil || len(genRes.Board.Tasks) == 0 {
+		t.Fatalf("unexpected generate result: %+v", genRes)
+	}
+	if len(genRes.ProtectedHits) == 0 || genRes.ProtectedHits[0] != "tax.go" {
+		t.Fatalf("expected protectedHit tax.go, got %v", genRes.ProtectedHits)
+	}
+	if genRes.Board.Tasks[0].RiskTier != domain.RiskTier2 {
+		t.Fatalf("expected tier2 risk on generated task, got %s", genRes.Board.Tasks[0].RiskTier)
+	}
 }

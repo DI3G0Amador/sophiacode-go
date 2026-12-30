@@ -160,7 +160,23 @@ sophiacode harness lesson --dir /path/to/repo --tag GO --cause "Unbounded body" 
 sophiacode harness mcp add --dir /path/to/repo --name sqlite --command npx --args "-y,@modelcontextprotocol/server-sqlite"
 ```
 
-### 4. Start the local REST JSON + SSE API server
+### 4. Generate specs, vertical tasks & subtasks (`sophiacode task`)
+
+Decomposes a feature or change request into a Spec + vertically sliced Tasks + Subtasks under `.agents/specs/active/<slug>/`, using `graph.json` (or mapping in-memory if absent), flagging `RiskTier` (`tier0`/`tier1`/`tier2`), `PreservationNotes` for protected legacy/contracts, and frontend UI reuse tips:
+
+```bash
+# Offline heuristic breakdown (or omit --no-ai to enrich with BYOK AI):
+sophiacode task new --dir /path/to/repo --no-ai "Implement OAuth login with JWT"
+
+# Track progress from the CLI (synced with the REST API / Kanban):
+sophiacode task list --dir /path/to/repo
+sophiacode task show --dir /path/to/repo implement-oauth-login-with-jwt
+sophiacode task move --dir /path/to/repo --slug implement-oauth-login-with-jwt --id T-1 --to in_progress
+sophiacode task check --dir /path/to/repo --slug implement-oauth-login-with-jwt --subtask ST-1.1
+sophiacode task archive --dir /path/to/repo implement-oauth-login-with-jwt
+```
+
+### 5. Start the local REST JSON + SSE API server
 
 Exposes the full control plane (ready for the upcoming Web UI) bound to `127.0.0.1`:
 
@@ -240,7 +256,7 @@ go test -ldflags="-s -w" -run=^$ -bench=. -benchmem ./internal/core/services/map
 | **Harness & Rules** | `GET /api/v1/harness/status`, `POST /api/v1/harness/sync`, `GET/PUT/DELETE /api/v1/harness/rules/{name}` | Tracks 18 KB warnings & 24 KB / 20k-token budget |
 | **Skills & Lessons** | `GET/PUT/DELETE /api/v1/harness/skills/{name}`, `GET/PUT/POST /api/v1/harness/lessons` | Slug-validated `.agents/skills/` & `lessons.md` |
 | **MCP Registry** | `GET/POST /api/v1/harness/mcps`, `DELETE /api/v1/harness/mcps/{name}` | Project `.mcp.json` CRUD + read-only env discovery (exposes `envKeys` only) |
-| **Specs & Kanban** | `GET/POST /api/v1/specs`, `GET/PUT /api/v1/specs/{slug}`, `POST /api/v1/specs/{slug}/archive` | Backed directly by `.agents/specs/{active,archive}/` |
+| **Specs & Kanban** | `GET/POST /api/v1/specs`, `POST /api/v1/specs/generate`, `GET/PUT /api/v1/specs/{slug}`, `POST /api/v1/specs/{slug}/archive` | Backed directly by `.agents/specs/{active,archive}/` with vertical task generation |
 | **Live Events** | `GET /api/v1/events` | Server-Sent Events stream for API mutations & file watcher |
 
 **Built-in safety defaults:** `127.0.0.1` loopback bind, localhost-only CORS, `1 MiB` request cap (`http.MaxBytesReader` → HTTP `413`), and path-traversal protection across file/rule/skill/spec stores.
@@ -313,7 +329,7 @@ sophiaCode-go/
 - [x] **Phase 2:** Gap discovery interview & legacy business-rule shielding (`sophiacode init`)
 - [x] **Phase 3:** Universal harness manager, idempotent root bridges, lessons, budget & MCP registry (`sophiacode harness`)
 - [x] **Phase 4:** Local REST JSON + SSE API server (`sophiacode serve`)
-- [ ] **Phase 5:** Spec & vertically sliced task/subtask generator (`sophiacode task`)
+- [x] **Phase 5:** Spec & vertically sliced task/subtask generator (`sophiacode task` & `POST /api/v1/specs/generate`)
 - [ ] **Phase 6:** Embedded Web UI ("Agents OneDrive" + drag-and-drop Kanban via `go:embed`)
 - [ ] **Phase 7:** Local STDIO MCP server (`sophiacode mcp`) & cross-harness `HANDOFF.md`
 - [ ] **Phase 8:** Mechanical Quality Gates (`sophiacode audit` with SHA-256 immutable shields) & Sophia Cloud AI adapter
