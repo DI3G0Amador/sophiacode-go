@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "1.0",
+  "id": "java-spring",
+  "name": "Java / Spring Boot",
+  "language": "Java",
+  "extensions": [".java"],
+  "detectFiles": ["pom.xml", "build.gradle", "build.gradle.kts"],
+  "entrypoints": ["*Application.java"],
+  "testPatterns": ["*Test.java", "*Tests.java"],
+  "importPatterns": [
+    "^\\s*import\\s+(?:static\\s+)?([A-Za-z0-9_.]+)\\s*;"
+  ],
+  "symbolRules": [
+    { "kind": "class", "pattern": "^\\s*(?:public\\s+|abstract\\s+|final\\s+)*class\\s+([A-Za-z_][\\w]*)" },
+    { "kind": "interface", "pattern": "^\\s*(?:public\\s+)?interface\\s+([A-Za-z_][\\w]*)" },
+    { "kind": "type", "pattern": "^\\s*(?:public\\s+)?record\\s+([A-Za-z_][\\w]*)" }
+  ],
+  "contractSurfaces": ["db/migration/*", "migrations/*"],
+  "dangerPatterns": [
+    {
+      "code": "DESTRUCTIVE_DDL",
+      "pattern": "ddl-auto\\s*[:=]\\s*create-drop",
+      "severity": "high",
+      "message": "Hibernate ddl-auto=create-drop destroys database schema and data on shutdown.",
+      "messagePt": "Hibernate ddl-auto=create-drop destrói o schema e os dados do banco ao encerrar.",
+      "exampleMatch": "spring.jpa.hibernate.ddl-auto=create-drop",
+      "exampleNonMatch": "spring.jpa.hibernate.ddl-auto=validate"
+    },
+    {
+      "code": "BLOCKING_THREAD_SLEEP",
+      "pattern": "Thread\\.sleep\\s*\\(",
+      "severity": "medium",
+      "message": "Thread.sleep() blocks worker threads — avoid in request handlers and prefer schedulers or async timers.",
+      "messagePt": "Thread.sleep() bloqueia threads de trabalho — evite em handlers HTTP e prefira schedulers.",
+      "ignoreInTests": true,
+      "exampleMatch": "Thread.sleep(500);",
+      "exampleNonMatch": "scheduler.schedule(task, 500, TimeUnit.MILLISECONDS);"
+    }
+  ],
+  "preservationRules": [
+    "Keep Flyway/Liquibase migrations under db/migration/ append-only.",
+    "Preserve Spring @RestController request/response DTO compatibility across API versions."
+  ]
+}

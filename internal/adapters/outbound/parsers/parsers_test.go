@@ -309,3 +309,63 @@ def _internal_helper():
 		t.Errorf("expected LEGACY and DESTRUCTIVE_MIGRATION markers, got %+v", parsed.Markers)
 	}
 }
+
+func TestBlueprintParserRustAndPHP(t *testing.T) {
+	rustBP := domain.LanguageBlueprint{
+		ID:         "rust",
+		Name:       "Rust",
+		Language:   "Rust",
+		Extensions: []string{".rs"},
+		ImportPatterns: []string{
+			`^\s*use\s+([^;]+);`,
+		},
+		SymbolRules: []domain.BlueprintSymbolRule{
+			{Kind: domain.SymbolKindFunc, Pattern: `^\s*(?:pub\s+)?fn\s+([A-Za-z_][\w]*)`},
+			{Kind: domain.SymbolKindType, Pattern: `^\s*(?:pub\s+)?struct\s+([A-Za-z_][\w]*)`},
+		},
+		DangerPatterns: []domain.BlueprintDangerPattern{
+			{Code: "UNSAFE_BLOCK", Pattern: `\bunsafe\s*\{`, Severity: domain.SeverityHigh, Message: "unsafe block"},
+			{Code: "UNWRAP_IN_PROD", Pattern: `\.unwrap\s*\(`, Severity: domain.SeverityMedium, Message: "unwrap in prod", IgnoreInTests: true},
+		},
+	}
+
+	p := NewBlueprintParser([]domain.LanguageBlueprint{rustBP})
+	if !p.Supports("src/main.rs") || p.Supports("src/main.go") {
+		t.Fatal("unexpected Supports result for BlueprintParser")
+	}
+
+	src := `use std::io;
+
+pub struct Server {}
+
+pub fn start() {
+    let _x = load().unwrap();
+    unsafe { raw_call(); }
+}
+`
+	parsed, err := p.Parse("src/main.rs", []byte(src))
+	if err != nil {
+		t.Fatalf("Parse rust failed: %v", err)
+	}
+	if parsed.Language != "Rust" {
+		t.Errorf("got language %q, want Rust", parsed.Language)
+	}
+	if !slices.Equal(parsed.Imports, []string{"std::io"}) {
+		t.Errorf("unexpected imports: %v", parsed.Imports)
+	}
+	if len(parsed.Symbols) != 2 || parsed.Symbols[0].Name != "Server" || parsed.Symbols[1].Name != "start" {
+		t.Errorf("unexpected symbols: %+v", parsed.Symbols)
+	}
+	var gotUnsafe, gotUnwrap bool
+	for _, m := range parsed.Markers {
+		if m.Kind == "UNSAFE_BLOCK" && m.Severity == domain.SeverityHigh {
+			gotUnsafe = true
+		}
+		if m.Kind == "UNWRAP_IN_PROD" && m.IgnoreInTests {
+			gotUnwrap = true
+		}
+	}
+	if !gotUnsafe || !gotUnwrap {
+		t.Errorf("expected UNSAFE_BLOCK and UNWRAP_IN_PROD markers, got %+v", parsed.Markers)
+	}
+}

@@ -4,6 +4,18 @@ All notable changes to **SophiaCode (Go Edition)** will be documented in this fi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-30
+
+### Added
+- **Community Language Blueprints (`blueprints/*.json` via `go:embed`):**
+  - Declarative JSON schema (`domain.LanguageBlueprint` & `ports.BlueprintRegistry`) for adding any language/framework without writing Go code.
+  - Shipped 5 validated starter blueprints: `rust`, `java-spring`, `csharp-dotnet`, `php-laravel`, and `ruby-rails` (each ~1.5–2 KB, with `exampleMatch`/`exampleNonMatch` self-tests).
+  - Added lazy per-extension `BlueprintParser` (`sync.Once` RE2 compilation only for extensions actually present in the repository — zero runtime or LLM token bloat on unmatched stacks).
+  - Added project-local override support via `.sophiacode/blueprints/*.json`.
+  - Integrated matched blueprints into `DetectStack`, `ClassifyNodeKind` (`testPatterns`), `ComputePageRank` (`entrypoints`), `DetectHotspots` (`contractSurfaces` & `dangerPatterns` with `ignoreInTests`), and `specs.Generate` (`preservationRules`).
+  - Added CLI commands `sophiacode blueprint list` and `sophiacode blueprint validate <file.json>`.
+  - Added CI validation test `TestAllEmbeddedBlueprintsValid`, documentation in `blueprints/README.md`, and GitHub Issue Form `.github/ISSUE_TEMPLATE/language-blueprint.yml`.
+
 ## [0.3.0] - 2026-12-30
 
 ### Added

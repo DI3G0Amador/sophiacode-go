@@ -1,0 +1,57 @@
+name: Language Blueprint Proposal
+description: Suggest pitfalls, contracts, and standards for a new language or framework (no Go code required!).
+title: "[Blueprint]: <Language / Framework>"
+labels: ["enhancement", "blueprint"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help expand **SophiaCode** to more ecosystems! You don't need to write Go — just share the **pitfalls AI agents commonly introduce** and the **contracts/standards** to preserve in your stack.
+
+        If you want to open a PR directly, see [`blueprints/README.md`](../../blob/main/blueprints/README.md) and add a single JSON file.
+
+  - type: input
+    id: language
+    attributes:
+      label: Language / Framework
+      description: Example: Elixir / Phoenix, Swift / iOS, Dart / Flutter, Scala, Zig
+      placeholder: Elixir / Phoenix
+    validations:
+      required: true
+
+  - type: input
+    id: extensions
+    attributes:
+      label: File extensions & detection files
+      description: Extensions (starting with .) and manifest/config files that identify this stack.
+      placeholder: ".ex, .exs | mix.exs"
+    validations:
+      required: true
+
+  - type: textarea
+    id: pitfalls
+    attributes:
+      label: Common pitfalls / danger patterns (X problems)
+      description: List 2–5 patterns AI agents tend to break or misuse, with a short matching example and a safe alternative.
+      placeholder: |
+        1. `String.to_atom(user_input)` — Atom exhaustion DoS (safe: `String.to_existing_atom/1`)
+        2. `Repo.delete_all` — Destructive bulk delete without filters
+    validations:
+      required: true
+
+  - type: textarea
+    id: standards
+    attributes:
+      label: Tier 2 contracts & preservation rules (Y standards)
+      description: Which directories/files are sensitive contracts (e.g., migrations, routes, schemas) and what rules agents must respect?
+      placeholder: |
+        - Contract paths: `priv/repo/migrations/*`, `lib/*_web/router.ex`
+        - Rules: Keep migrations append-only; preserve controller response shapes.
+    validations:
+      required: true
+
+  - type: input
+    id: tests_entrypoints
+    attributes:
+      label: Entrypoints & test file patterns (optional)
+      placeholder: "Entrypoints: lib/*/application.ex | Tests: *_test.exs"

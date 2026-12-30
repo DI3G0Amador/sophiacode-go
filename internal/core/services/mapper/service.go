@@ -15,10 +15,16 @@ import (
 // MapService orchestrates local repository scanning, AST/regex parsing, dependency resolution,
 // PageRank scoring, legacy hotspot detection, and token-budgeted MAP.md generation.
 type MapService struct {
-	scanner ports.FileScanner
-	parsers []ports.LanguageParser
-	store   ports.GraphStore
-	now     func() time.Time
+	scanner    ports.FileScanner
+	parsers    []ports.LanguageParser
+	store      ports.GraphStore
+	blueprints ports.BlueprintRegistry
+	now        func() time.Time
+}
+
+// SetBlueprintRegistry wires an optional BlueprintRegistry for stack/test/entrypoint/hotspot matching.
+func (s *MapService) SetBlueprintRegistry(reg ports.BlueprintRegistry) {
+	s.blueprints = reg
 }
 
 // NewMapService constructs a MapService with injected outbound ports.
@@ -43,6 +49,13 @@ func (s *MapService) MapRepo(opts domain.MapOptions) (*domain.MapResult, error) 
 	files, err := s.scanner.Scan(opts.RootDir)
 	if err != nil {
 		return nil, fmt.Errorf("scan repository: %w", err)
+	}
+
+	var matchedBPs []domain.LanguageBlueprint
+	if s.blueprints != nil {
+		if bps, bpErr := s.blueprints.MatchForFiles(opts.RootDir, files); bpErr == nil {
+			matchedBPs = bps
+		}
 	}
 
 	nodes := make(map[string]*domain.FileNode, len(files))
@@ -83,7 +96,7 @@ func (s *MapService) MapRepo(opts domain.MapOptions) (*domain.MapResult, error) 
 		nodes[relPath] = &domain.FileNode{
 			Path:            relPath,
 			Language:        pf.Language,
-			Kind:            ClassifyNodeKind(relPath),
+			Kind:            ClassifyNodeKindWithBlueprints(relPath, matchedBPs),
 			SizeBytes:       int64(len(content)),
 			Lines:           pf.Lines,
 			Imports:         pf.Imports,
@@ -92,13 +105,13 @@ func (s *MapService) MapRepo(opts domain.MapOptions) (*domain.MapResult, error) 
 		}
 	}
 
-	stack := DetectStack(files, func(rel string) ([]byte, error) {
+	stack := DetectStackWithBlueprints(files, func(rel string) ([]byte, error) {
 		return s.scanner.ReadFile(opts.RootDir, rel)
-	})
+	}, matchedBPs)
 	lang := domain.NormalizeLang(opts.Lang)
 	edges := ResolveInternalDeps(nodes, goModulePath)
-	ComputePageRank(nodes, edges, opts)
-	hotspots := DetectHotspotsWithLang(nodes, edges, parsedFiles, lang)
+	ComputePageRankWithBlueprints(nodes, edges, opts, matchedBPs)
+	hotspots := DetectHotspotsWithBlueprints(nodes, edges, parsedFiles, lang, matchedBPs)
 
 	absRoot, err := filepath.Abs(opts.RootDir)
 	rootName := filepath.Base(opts.RootDir)

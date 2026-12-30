@@ -17,6 +17,11 @@ const (
 
 // ComputePageRank computes file importance scores using PageRank plus contextual boosts and penalties.
 func ComputePageRank(nodes map[string]*domain.FileNode, edges []domain.Edge, opts domain.MapOptions) {
+	ComputePageRankWithBlueprints(nodes, edges, opts, nil)
+}
+
+// ComputePageRankWithBlueprints extends PageRank entrypoint boosting with matched LanguageBlueprints.
+func ComputePageRankWithBlueprints(nodes map[string]*domain.FileNode, edges []domain.Edge, opts domain.MapOptions, bps []domain.LanguageBlueprint) {
 	n := len(nodes)
 	if n == 0 {
 		return
@@ -81,7 +86,7 @@ func ComputePageRank(nodes map[string]*domain.FileNode, edges []domain.Edge, opt
 		node := nodes[k]
 		score := ranks[k]
 
-		if isEntrypoint(k) {
+		if isEntrypointWithBlueprints(k, bps) {
 			if !slices.Contains(node.Tags, "entrypoint") {
 				node.Tags = append(node.Tags, "entrypoint")
 			}
@@ -119,6 +124,23 @@ func ComputePageRank(nodes map[string]*domain.FileNode, edges []domain.Edge, opt
 		normalized := ranks[k] / totalWeighted
 		nodes[k].Rank = math.Round(normalized*10000) / 10000
 	}
+}
+
+func isEntrypointWithBlueprints(relPath string, bps []domain.LanguageBlueprint) bool {
+	if isEntrypoint(relPath) {
+		return true
+	}
+	lower := strings.ToLower(relPath)
+	base := path.Base(lower)
+	for _, bp := range bps {
+		for _, pat := range bp.Entrypoints {
+			lp := strings.ToLower(strings.TrimSpace(pat))
+			if lp != "" && matchBlueprintGlob(lp, lower, base) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isEntrypoint(relPath string) bool {

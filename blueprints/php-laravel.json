@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "1.0",
+  "id": "php-laravel",
+  "name": "PHP / Laravel",
+  "language": "PHP",
+  "extensions": [".php"],
+  "detectFiles": ["composer.json", "artisan"],
+  "entrypoints": ["public/index.php", "artisan"],
+  "testPatterns": ["*Test.php", "tests/*"],
+  "importPatterns": [
+    "^\\s*use\\s+([A-Za-z0-9_\\\\]+)\\s*;"
+  ],
+  "symbolRules": [
+    { "kind": "class", "pattern": "^\\s*(?:abstract\\s+|final\\s+)*class\\s+([A-Za-z_][\\w]*)" },
+    { "kind": "interface", "pattern": "^\\s*interface\\s+([A-Za-z_][\\w]*)" },
+    { "kind": "func", "pattern": "^\\s*function\\s+([A-Za-z_][\\w]*)\\s*\\(" }
+  ],
+  "contractSurfaces": ["database/migrations/*", "routes/*"],
+  "dangerPatterns": [
+    {
+      "code": "DESTRUCTIVE_SCHEMA_DROP",
+      "pattern": "Schema::drop(?:IfExists)?\\s*\\(",
+      "severity": "high",
+      "message": "Schema::drop() deletes database tables — ensure it is strictly guarded inside reversible migrations.",
+      "messagePt": "Schema::drop() remove tabelas do banco — garanta uso restrito em migrations reversíveis.",
+      "ignoreInTests": true,
+      "exampleMatch": "Schema::dropIfExists('orders');",
+      "exampleNonMatch": "Schema::table('orders', fn ($table) => $table->index('user_id'));"
+    },
+    {
+      "code": "RAW_SQL_QUERY",
+      "pattern": "DB::raw\\s*\\(",
+      "severity": "medium",
+      "message": "DB::raw() bypasses query-builder quoting — verify bound parameters to prevent SQL injection.",
+      "messagePt": "DB::raw() ignora o escaping do query builder — valide parâmetros vinculados contra SQL injection.",
+      "exampleMatch": "DB::select(DB::raw(\"SELECT * FROM users WHERE id = $id\"));",
+      "exampleNonMatch": "DB::table('users')->where('id', $id)->first();"
+    },
+    {
+      "code": "DEBUG_DUMP_LEFT",
+      "pattern": "\\bdd\\s*\\(",
+      "severity": "medium",
+      "message": "Leftover dd() debug dump halts HTTP execution in production.",
+      "messagePt": "Chamada dd() de debug interrompe a resposta HTTP em produção.",
+      "exampleMatch": "dd($payload);",
+      "exampleNonMatch": "Log::debug('payload', ['data' => $payload]);"
+    }
+  ],
+  "preservationRules": [
+    "Keep Laravel database/migrations/ append-only and never leave dd()/dump() calls in production code.",
+    "Always parameterize queries instead of concatenating user input into DB::raw()."
+  ]
+}

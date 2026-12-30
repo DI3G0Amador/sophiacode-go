@@ -237,7 +237,7 @@ func TestRouterExecute(t *testing.T) {
 			name:           "Version command",
 			args:           []string{"version"},
 			wantCode:       ExitOK,
-			wantOutContain: "SophiaCode v0.3.0",
+			wantOutContain: "SophiaCode v0.3.1",
 		},
 		{
 			name:     "Empty argument list",
@@ -656,5 +656,57 @@ func TestRouterTaskSubcommands(t *testing.T) {
 	}
 	if code := r.Execute([]string{"task", "bogus"}); code != ExitUsage {
 		t.Fatalf("expected ExitUsage for unknown task subcommand, got %d", code)
+	}
+}
+
+type fakeBlueprintManager struct {
+	listCalled bool
+	valCalled  bool
+	lastPath   string
+	err        error
+}
+
+func (f *fakeBlueprintManager) List(_ string) ([]domain.LanguageBlueprint, error) {
+	f.listCalled = true
+	if f.err != nil {
+		return nil, f.err
+	}
+	return []domain.LanguageBlueprint{
+		{ID: "rust", Name: "Rust", Extensions: []string{".rs"}},
+	}, nil
+}
+
+func (f *fakeBlueprintManager) ValidateFile(filePath string) (*domain.LanguageBlueprint, error) {
+	f.valCalled = true
+	f.lastPath = filePath
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &domain.LanguageBlueprint{ID: "rust", Name: "Rust"}, nil
+}
+
+func TestRouterBlueprintSubcommands(t *testing.T) {
+	var out, errOut bytes.Buffer
+	fb := &fakeBlueprintManager{}
+	r := NewRouter(&fakeMapper{}, &fakeInitializer{}, &fakeHarness{}, &fakeServer{}, nil, &out, &errOut)
+	r.SetBlueprintManager(fb)
+
+	if code := r.Execute([]string{"blueprint", "list"}); code != ExitOK || !fb.listCalled {
+		t.Fatalf("blueprint list failed: code=%d stderr=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "rust") {
+		t.Errorf("expected rust in output:\n%s", out.String())
+	}
+
+	out.Reset()
+	if code := r.Execute([]string{"blueprint", "validate", "blueprints/rust.json"}); code != ExitOK || !fb.valCalled || fb.lastPath != "blueprints/rust.json" {
+		t.Fatalf("blueprint validate failed: code=%d path=%q", code, fb.lastPath)
+	}
+
+	if code := r.Execute([]string{"blueprint", "validate"}); code != ExitUsage {
+		t.Fatalf("expected ExitUsage on missing path, got %d", code)
+	}
+	if code := r.Execute([]string{"blueprint", "unknown"}); code != ExitUsage {
+		t.Fatalf("expected ExitUsage on unknown subcommand, got %d", code)
 	}
 }

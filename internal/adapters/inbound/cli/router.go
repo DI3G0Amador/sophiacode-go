@@ -53,18 +53,30 @@ type TaskManager interface {
 	Archive(rootDir, slug string) error
 }
 
+// BlueprintManager defines read-only listing and validation of declarative LanguageBlueprints.
+type BlueprintManager interface {
+	List(rootDir string) ([]domain.LanguageBlueprint, error)
+	ValidateFile(filePath string) (*domain.LanguageBlueprint, error)
+}
+
 // Router dispatches CLI commands and maps results to POSIX exit codes.
 type Router struct {
 	mapper      Mapper
 	initializer Initializer
 	harness     HarnessManager
 	tasks       TaskManager
+	blueprints  BlueprintManager
 	server      ServerRunner
 	prompter    ports.Prompter
 	out         io.Writer
 	errOut      io.Writer
 	version     string
 	defaultLang string
+}
+
+// SetBlueprintManager wires the optional BlueprintManager used by `sophiacode blueprint`.
+func (r *Router) SetBlueprintManager(bm BlueprintManager) {
+	r.blueprints = bm
 }
 
 // SetTaskManager wires the optional Phase 5 TaskManager used by `sophiacode task`.
@@ -89,7 +101,7 @@ func NewRouter(
 		prompter:    prompter,
 		out:         out,
 		errOut:      errOut,
-		version:     "0.3.0",
+		version:     "0.3.1",
 	}
 }
 
@@ -171,6 +183,8 @@ func (r *Router) Execute(args []string) int {
 		return r.runHarness(rest)
 	case "task":
 		return r.runTask(rest)
+	case "blueprint":
+		return r.runBlueprint(rest)
 	case "serve":
 		return r.runServe(rest)
 	default:
@@ -1376,6 +1390,137 @@ Subcommands:
 `)
 }
 
+func (r *Router) runBlueprint(args []string) int {
+	lang := r.resolveLang("")
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return r.runBlueprintList(args)
+	}
+
+	sub := strings.TrimSpace(args[0])
+	rest := args[1:]
+
+	switch sub {
+	case "list", "ls":
+		return r.runBlueprintList(rest)
+	case "validate", "check":
+		return r.runBlueprintValidate(rest)
+	case "help", "-h", "--help":
+		r.printBlueprintUsage(r.out, lang)
+		return ExitOK
+	default:
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Subcomando blueprint desconhecido: %q\n\n", sub)
+		} else {
+			fmt.Fprintf(r.errOut, "Unknown blueprint subcommand: %q\n\n", sub)
+		}
+		r.printBlueprintUsage(r.errOut, lang)
+		return ExitUsage
+	}
+}
+
+func (r *Router) runBlueprintList(args []string) int {
+	fs := flag.NewFlagSet("blueprint list", flag.ContinueOnError)
+	fs.SetOutput(r.errOut)
+	dir := fs.String("dir", ".", "Repository root directory (also checks .sophiacode/blueprints/)")
+	langFlag := fs.String("lang", "", "Output language (en or pt; defaults to SOPHIA_LANG or en)")
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	lang := r.resolveLang(*langFlag)
+	if r.blueprints == nil {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro interno: blueprint manager não configurado")
+		} else {
+			fmt.Fprintln(r.errOut, "Internal error: blueprint manager is not configured")
+		}
+		return ExitErr
+	}
+
+	bps, err := r.blueprints.List(*dir)
+	if err != nil {
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Erro ao listar blueprints: %v\n", err)
+		} else {
+			fmt.Fprintf(r.errOut, "Error listing blueprints: %v\n", err)
+		}
+		return ExitErr
+	}
+
+	if lang.IsPT() {
+		fmt.Fprintf(r.out, "Blueprints de Linguagem (%d):\n", len(bps))
+	} else {
+		fmt.Fprintf(r.out, "Language Blueprints (%d):\n", len(bps))
+	}
+	for _, bp := range bps {
+		fmt.Fprintf(r.out, "  - %-16s %-20s ext=[%s] dangers=%d rules=%d\n",
+			bp.ID, bp.Name, strings.Join(bp.Extensions, ","), len(bp.DangerPatterns), len(bp.PreservationRules))
+	}
+	return ExitOK
+}
+
+func (r *Router) runBlueprintValidate(args []string) int {
+	fs := flag.NewFlagSet("blueprint validate", flag.ContinueOnError)
+	fs.SetOutput(r.errOut)
+	langFlag := fs.String("lang", "", "Output language (en or pt; defaults to SOPHIA_LANG or en)")
+	if err := fs.Parse(args); err != nil {
+		return ExitUsage
+	}
+	lang := r.resolveLang(*langFlag)
+	if fs.NArg() == 0 || strings.TrimSpace(fs.Arg(0)) == "" {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro: informe o caminho do arquivo JSON (ex.: sophiacode blueprint validate blueprints/rust.json)")
+		} else {
+			fmt.Fprintln(r.errOut, "Error: provide a blueprint JSON path (e.g., sophiacode blueprint validate blueprints/rust.json)")
+		}
+		return ExitUsage
+	}
+	if r.blueprints == nil {
+		if lang.IsPT() {
+			fmt.Fprintln(r.errOut, "Erro interno: blueprint manager não configurado")
+		} else {
+			fmt.Fprintln(r.errOut, "Internal error: blueprint manager is not configured")
+		}
+		return ExitErr
+	}
+
+	filePath := strings.TrimSpace(fs.Arg(0))
+	bp, err := r.blueprints.ValidateFile(filePath)
+	if err != nil {
+		if lang.IsPT() {
+			fmt.Fprintf(r.errOut, "Blueprint inválido (%s): %v\n", filePath, err)
+		} else {
+			fmt.Fprintf(r.errOut, "Invalid blueprint (%s): %v\n", filePath, err)
+		}
+		return ExitErr
+	}
+	if lang.IsPT() {
+		fmt.Fprintf(r.out, "Blueprint válido: %s (%s) — %d padrões de risco, %d regras de preservação\n",
+			bp.ID, bp.Name, len(bp.DangerPatterns), len(bp.PreservationRules))
+	} else {
+		fmt.Fprintf(r.out, "Valid blueprint: %s (%s) — %d danger patterns, %d preservation rules\n",
+			bp.ID, bp.Name, len(bp.DangerPatterns), len(bp.PreservationRules))
+	}
+	return ExitOK
+}
+
+func (r *Router) printBlueprintUsage(w io.Writer, lang domain.Lang) {
+	if lang.IsPT() {
+		fmt.Fprint(w, `Uso: sophiacode blueprint <subcomando> [flags]
+
+Subcomandos:
+  list     [--dir .]              Lista blueprints embutidos e locais (.sophiacode/blueprints/)
+  validate <arquivo.json>         Valida schema, regex RE2 e exemplos match/non-match
+`)
+		return
+	}
+	fmt.Fprint(w, `Usage: sophiacode blueprint <subcommand> [flags]
+
+Subcommands:
+  list     [--dir .]              List built-in and local (.sophiacode/blueprints/) blueprints
+  validate <file.json>            Validate schema, RE2 regexes, and match/non-match examples
+`)
+}
+
 func (r *Router) printHarnessUsage(w io.Writer, lang domain.Lang) {
 	if lang.IsPT() {
 		fmt.Fprint(w, `Uso: sophiacode harness <subcomando> [flags]
@@ -1420,6 +1565,8 @@ Comandos disponíveis:
             Subcomandos: status | sync | lesson | mcp (list|add|remove)
   task      Gera e gerencia specs, tasks verticais e subtasks em .agents/specs/
             Subcomandos: new | list | show | move | check | archive
+  blueprint Lista e valida blueprints declarativos de linguagens (JSON, zero tokens)
+            Subcomandos: list | validate
   serve     Inicia a API REST JSON + SSE local para consumo da Web UI
             Flags: --dir (.), --addr (127.0.0.1:4173), --lang
   version   Exibe a versão do SophiaCode
@@ -1443,6 +1590,8 @@ Available commands:
             Subcommands: status | sync | lesson | mcp (list|add|remove)
   task      Generate and manage specs, vertical tasks & subtasks under .agents/specs/
             Subcommands: new | list | show | move | check | archive
+  blueprint List and validate declarative language blueprints (JSON, zero token bloat)
+            Subcommands: list | validate
   serve     Start the local REST JSON + SSE API server for Web UI consumption
             Flags: --dir (.), --addr (127.0.0.1:4173), --lang
   version   Print the SophiaCode version

@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "1.0",
+  "id": "ruby-rails",
+  "name": "Ruby / Rails",
+  "language": "Ruby",
+  "extensions": [".rb"],
+  "detectFiles": ["Gemfile", "Rakefile", "config.ru"],
+  "entrypoints": ["config/application.rb", "config.ru"],
+  "testPatterns": ["*_spec.rb", "*_test.rb", "spec/*"],
+  "importPatterns": [
+    "^\\s*require(?:_relative)?\\s+['\"]([^'\"]+)['\"]"
+  ],
+  "symbolRules": [
+    { "kind": "class", "pattern": "^\\s*class\\s+([A-Za-z_][\\w:]*)" },
+    { "kind": "type", "pattern": "^\\s*module\\s+([A-Za-z_][\\w:]*)" },
+    { "kind": "func", "pattern": "^\\s*def\\s+([A-Za-z_][\\w!?=]*)" }
+  ],
+  "contractSurfaces": ["db/migrate/*", "db/schema.rb"],
+  "dangerPatterns": [
+    {
+      "code": "UNSAFE_HTML_SAFE",
+      "pattern": "\\.html_safe\\b",
+      "severity": "high",
+      "message": ".html_safe bypasses Rails XSS auto-escaping — sanitize untrusted HTML explicitly.",
+      "messagePt": ".html_safe ignora o escaping XSS do Rails — sanitize HTML não confiável explicitamente.",
+      "exampleMatch": "content.html_safe",
+      "exampleNonMatch": "sanitize(content)"
+    },
+    {
+      "code": "DESTRUCTIVE_DROP_TABLE",
+      "pattern": "\\bdrop_table\\b",
+      "severity": "high",
+      "message": "drop_table permanently removes a database table and its data.",
+      "messagePt": "drop_table remove permanentemente uma tabela do banco e seus dados.",
+      "ignoreInTests": true,
+      "exampleMatch": "drop_table :legacy_orders",
+      "exampleNonMatch": "add_index :orders, :user_id"
+    },
+    {
+      "code": "SKIP_CALLBACKS_UPDATE_ALL",
+      "pattern": "\\.update_all\\b",
+      "severity": "medium",
+      "message": ".update_all bypasses ActiveRecord validations and callbacks — confirm invariants remain intact.",
+      "messagePt": ".update_all ignora validações e callbacks do ActiveRecord — confirme que invariantes seguem válidas.",
+      "exampleMatch": "Order.where(status: :draft).update_all(status: :archived)",
+      "exampleNonMatch": "order.update!(status: :archived)"
+    }
+  ],
+  "preservationRules": [
+    "Keep Rails db/migrate/ migrations append-only and never edit db/schema.rb by hand.",
+    "Avoid .html_safe on unescaped input and double-check invariants before using .update_all."
+  ]
+}

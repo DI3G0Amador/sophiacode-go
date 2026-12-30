@@ -2,11 +2,15 @@ package ports
 
 import "github.com/DI3G0Amador/sophiacode-go/internal/core/domain"
 
-// LegacyMarker captures explicit warning or legacy markers found in comments.
+// LegacyMarker captures explicit warning, legacy, or stack-specific danger markers.
 type LegacyMarker struct {
-	Line int
-	Kind string
-	Text string
+	Line          int
+	Kind          string
+	Text          string
+	Severity      domain.HotspotSeverity
+	Message       string
+	MessagePT     string
+	IgnoreInTests bool
 }
 
 // ParsedFile is the language-agnostic extraction result returned by a LanguageParser.

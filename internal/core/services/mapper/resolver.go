@@ -25,6 +25,11 @@ func ExtractGoModulePath(goModBytes []byte) string {
 
 // DetectStack identifies languages, frameworks, and tools present in the repository.
 func DetectStack(files []string, readFile func(string) ([]byte, error)) []string {
+	return DetectStackWithBlueprints(files, readFile, nil)
+}
+
+// DetectStackWithBlueprints extends DetectStack with matched declarative LanguageBlueprints.
+func DetectStackWithBlueprints(files []string, readFile func(string) ([]byte, error), bps []domain.LanguageBlueprint) []string {
 	fileSet := make(map[string]bool, len(files))
 	hasGo := false
 	hasTS := false
@@ -91,6 +96,9 @@ func DetectStack(files []string, readFile func(string) ([]byte, error)) []string
 	if fileSet["Dockerfile"] {
 		add("Docker")
 	}
+	for _, bp := range bps {
+		add(bp.Name)
+	}
 
 	if fileSet["package.json"] && readFile != nil {
 		if raw, err := readFile("package.json"); err == nil {
@@ -144,8 +152,22 @@ func DetectStack(files []string, readFile func(string) ([]byte, error)) []string
 
 // ClassifyNodeKind categorizes a file into code, test, config, or doc.
 func ClassifyNodeKind(relPath string) domain.NodeKind {
+	return ClassifyNodeKindWithBlueprints(relPath, nil)
+}
+
+// ClassifyNodeKindWithBlueprints extends file classification with blueprint testPatterns.
+func ClassifyNodeKindWithBlueprints(relPath string, bps []domain.LanguageBlueprint) domain.NodeKind {
 	lower := strings.ToLower(relPath)
 	base := path.Base(lower)
+
+	for _, bp := range bps {
+		for _, pat := range bp.TestPatterns {
+			lp := strings.ToLower(strings.TrimSpace(pat))
+			if lp != "" && matchBlueprintGlob(lp, lower, base) {
+				return domain.NodeKindTest
+			}
+		}
+	}
 
 	if strings.HasSuffix(lower, "_test.go") ||
 		(strings.HasPrefix(base, "test_") && strings.HasSuffix(base, ".py")) ||
@@ -339,4 +361,20 @@ func resolvePythonImport(fromPath, imp string, nodes map[string]*domain.FileNode
 		}
 	}
 	return ""
+}
+
+func matchBlueprintGlob(lowerPat, lowerPath, lowerBase string) bool {
+	if strings.HasSuffix(lowerPat, "/*") {
+		prefix := strings.TrimSuffix(lowerPat, "*")
+		if strings.HasPrefix(lowerPath, prefix) || strings.Contains(lowerPath, "/"+prefix) {
+			return true
+		}
+	}
+	if ok, _ := path.Match(lowerPat, lowerPath); ok {
+		return true
+	}
+	if ok, _ := path.Match(lowerPat, lowerBase); ok {
+		return true
+	}
+	return false
 }

@@ -27,6 +27,17 @@ func DetectHotspotsWithLang(
 	parsed map[string]ports.ParsedFile,
 	lang domain.Lang,
 ) []domain.Hotspot {
+	return DetectHotspotsWithBlueprints(nodes, edges, parsed, lang, nil)
+}
+
+// DetectHotspotsWithBlueprints extends hotspot detection with matched community LanguageBlueprints.
+func DetectHotspotsWithBlueprints(
+	nodes map[string]*domain.FileNode,
+	edges []domain.Edge,
+	parsed map[string]ports.ParsedFile,
+	lang domain.Lang,
+	bps []domain.LanguageBlueprint,
+) []domain.Hotspot {
 	pt := lang.IsPT()
 	fanIn := make(map[string]int, len(nodes))
 	for _, e := range edges {
@@ -39,7 +50,7 @@ func DetectHotspotsWithLang(
 			continue
 		}
 		if node.Kind != domain.NodeKindTest {
-			if reason, ok := isContractSurface(filePath, lang); ok {
+			if reason, ok := isContractSurfaceWithBlueprints(filePath, lang, bps); ok {
 				if !slices.Contains(node.Tags, "tier2-contract") {
 					node.Tags = append(node.Tags, "tier2-contract")
 				}
@@ -149,7 +160,37 @@ func DetectHotspotsWithLang(
 		}
 
 		pf, ok := parsed[filePath]
-		if !ok || node.Kind != domain.NodeKindCode {
+		if !ok {
+			continue
+		}
+
+		// Blueprint danger markers may also fire on non-test config/yaml files (e.g., Spring ddl-auto=create-drop).
+		for _, marker := range pf.Markers {
+			if marker.Message == "" {
+				continue
+			}
+			if marker.IgnoreInTests && node.Kind == domain.NodeKindTest {
+				continue
+			}
+			sev := marker.Severity
+			if sev == "" {
+				sev = domain.SeverityMedium
+			}
+			msg := marker.Message
+			if pt && marker.MessagePT != "" {
+				msg = marker.MessagePT
+			}
+			hotspots = append(hotspots, domain.Hotspot{
+				FilePath: filePath,
+				Line:     marker.Line,
+				Reason:   msg,
+				Code:     marker.Kind,
+				Severity: sev,
+				Status:   domain.HotspotPendingReview,
+			})
+		}
+
+		if node.Kind != domain.NodeKindCode {
 			continue
 		}
 
@@ -180,6 +221,9 @@ func DetectHotspotsWithLang(
 		}
 
 		for _, marker := range pf.Markers {
+			if marker.Message != "" {
+				continue
+			}
 			if marker.Kind == "DESTRUCTIVE_MIGRATION" {
 				reason := fmt.Sprintf("Destructive database/schema pattern (Tier 2): %s", marker.Text)
 				if pt {
@@ -230,6 +274,30 @@ func DetectHotspotsWithLang(
 	})
 
 	return hotspots
+}
+
+func isContractSurfaceWithBlueprints(relPath string, lang domain.Lang, bps []domain.LanguageBlueprint) (string, bool) {
+	if reason, ok := isContractSurface(relPath, lang); ok {
+		return reason, true
+	}
+	pt := lang.IsPT()
+	lower := strings.ToLower(relPath)
+	base := path.Base(lower)
+	for _, bp := range bps {
+		for _, pat := range bp.ContractSurfaces {
+			lp := strings.ToLower(strings.TrimSpace(pat))
+			if lp == "" {
+				continue
+			}
+			if matchBlueprintGlob(lp, lower, base) {
+				if pt {
+					return fmt.Sprintf("Superfície de contrato Tier 2 (%s: %s) — preservar compatibilidade", bp.Name, pat), true
+				}
+				return fmt.Sprintf("Tier 2 contract surface (%s: %s) — preserve compatibility", bp.Name, pat), true
+			}
+		}
+	}
+	return "", false
 }
 
 func isContractSurface(relPath string, lang domain.Lang) (string, bool) {

@@ -71,7 +71,22 @@ func (s *Service) Generate(ctx context.Context, opts domain.TaskGenerateOptions)
 	uiReuseTip := hasFrontendStack(graph)
 	baseTier := computeBaselineRiskTier(keywords, protectedHits, contractHits)
 
-	board := buildHeuristicSpecBoard(req, opts.Slug, graph, matchedFiles, protectedHits, contractHits, baseTier, uiReuseTip, lang)
+	var stackRules []string
+	if s.blueprints != nil && graph != nil && len(graph.Nodes) > 0 {
+		paths := make([]string, 0, len(graph.Nodes))
+		for p := range graph.Nodes {
+			paths = append(paths, p)
+		}
+		if matchedBPs, bpErr := s.blueprints.MatchForFiles(opts.RootDir, paths); bpErr == nil {
+			for _, bp := range matchedBPs {
+				for _, rule := range bp.PreservationRules {
+					stackRules = appendUnique(stackRules, fmt.Sprintf("[%s] %s", bp.Name, strings.TrimSpace(rule)))
+				}
+			}
+		}
+	}
+
+	board := buildHeuristicSpecBoard(req, opts.Slug, graph, matchedFiles, protectedHits, contractHits, baseTier, uiReuseTip, stackRules, lang)
 	res := &domain.TaskGenerateResult{
 		Board:              board,
 		MatchedFiles:       matchedFiles,
@@ -124,7 +139,7 @@ func (s *Service) Generate(ctx context.Context, opts domain.TaskGenerateOptions)
 	if err := validateTasks(res.Board.Tasks); err != nil {
 		return nil, err
 	}
-	enforcePreservationGuards(res.Board, protectedSet, contractSet, baseTier, uiReuseTip, lang)
+	enforcePreservationGuards(res.Board, protectedSet, contractSet, baseTier, uiReuseTip, stackRules, lang)
 	res.Board.UpdatedAt = s.now().UTC()
 
 	if !opts.DryRun {
@@ -371,6 +386,7 @@ func buildHeuristicSpecBoard(
 	contractHits []string,
 	baseTier domain.RiskTier,
 	uiReuseTip bool,
+	stackRules []string,
 	lang domain.Lang,
 ) *domain.SpecBoard {
 	pt := lang.IsPT()
@@ -406,7 +422,7 @@ func buildHeuristicSpecBoard(
 		specBuf.WriteString("\n## Critérios de Aceite\n")
 		specBuf.WriteString("- WHEN the requested behavior is invoked THEN the system SHALL fulfill the objective without breaking existing contracts.\n")
 		specBuf.WriteString("- WHEN automated tests run THEN all new and existing unit tests SHALL pass without skipped tests.\n")
-		if len(protectedHits) > 0 || len(contractHits) > 0 || uiReuseTip {
+		if len(protectedHits) > 0 || len(contractHits) > 0 || uiReuseTip || len(stackRules) > 0 {
 			specBuf.WriteString("\n## Preservação & Segurança\n")
 			for _, p := range protectedHits {
 				fmt.Fprintf(&specBuf, "- **Legado protegido:** `%s` — NÃO alterar sem autorização explícita.\n", p)
@@ -416,6 +432,9 @@ func buildHeuristicSpecBoard(
 			}
 			if uiReuseTip {
 				specBuf.WriteString("- **Reuso de UI:** reutilize primitivos existentes (`components/ui/`) antes de criar novos componentes.\n")
+			}
+			for _, sr := range stackRules {
+				fmt.Fprintf(&specBuf, "- **Blueprint:** %s\n", sr)
 			}
 		}
 	} else {
@@ -429,7 +448,7 @@ func buildHeuristicSpecBoard(
 		specBuf.WriteString("\n## Acceptance Criteria\n")
 		specBuf.WriteString("- WHEN the requested behavior is invoked THEN the system SHALL fulfill the objective without breaking existing contracts.\n")
 		specBuf.WriteString("- WHEN automated tests run THEN all new and existing unit tests SHALL pass without skipped tests.\n")
-		if len(protectedHits) > 0 || len(contractHits) > 0 || uiReuseTip {
+		if len(protectedHits) > 0 || len(contractHits) > 0 || uiReuseTip || len(stackRules) > 0 {
 			specBuf.WriteString("\n## Preservation & Safety Guardrails\n")
 			for _, p := range protectedHits {
 				fmt.Fprintf(&specBuf, "- **Protected legacy:** `%s` — DO NOT modify without explicit authorization.\n", p)
@@ -439,6 +458,9 @@ func buildHeuristicSpecBoard(
 			}
 			if uiReuseTip {
 				specBuf.WriteString("- **UI reuse:** reuse existing primitives (`components/ui/`) before creating duplicate components.\n")
+			}
+			for _, sr := range stackRules {
+				fmt.Fprintf(&specBuf, "- **Blueprint:** %s\n", sr)
 			}
 		}
 	}
@@ -611,6 +633,7 @@ func enforcePreservationGuards(
 	contractSet map[string]bool,
 	baseTier domain.RiskTier,
 	uiReuseTip bool,
+	stackRules []string,
 	lang domain.Lang,
 ) {
 	pt := lang.IsPT()
@@ -618,6 +641,11 @@ func enforcePreservationGuards(
 		t := &board.Tasks[i]
 		if t.RiskTier == "" {
 			t.RiskTier = baseTier
+		}
+		if i == 1 && len(stackRules) > 0 {
+			for _, sr := range stackRules {
+				t.PreservationNotes = appendUnique(t.PreservationNotes, sr)
+			}
 		}
 
 		for _, tf := range t.TargetFiles {

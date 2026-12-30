@@ -519,3 +519,91 @@ func TestHotspotCalibrationTSXCSSAndLeafUtility(t *testing.T) {
 			nodes["src/utils/audio.ts"].Rank, nodes["src/context/AppContext.tsx"].Rank)
 	}
 }
+
+type stubBlueprintRegistry struct {
+	bps []domain.LanguageBlueprint
+}
+
+func (s *stubBlueprintRegistry) List(_ string) ([]domain.LanguageBlueprint, error) {
+	return s.bps, nil
+}
+func (s *stubBlueprintRegistry) MatchForFiles(_ string, _ []string) ([]domain.LanguageBlueprint, error) {
+	return s.bps, nil
+}
+func (s *stubBlueprintRegistry) ValidateFile(_ string) (*domain.LanguageBlueprint, error) {
+	return nil, nil
+}
+
+func TestMapperWithBlueprints(t *testing.T) {
+	rustBP := domain.LanguageBlueprint{
+		ID:               "rust",
+		Name:             "Rust",
+		Language:         "Rust",
+		Extensions:       []string{".rs"},
+		DetectFiles:      []string{"Cargo.toml"},
+		Entrypoints:      []string{"src/main.rs"},
+		TestPatterns:     []string{"tests/*", "*_test.rs"},
+		ContractSurfaces: []string{"proto/*"},
+	}
+
+	scanner := &fakeScanner{
+		files: map[string]string{
+			"Cargo.toml":            "[package]\nname = \"demo\"\n",
+			"src/main.rs":           "fn main() {}\n",
+			"src/service.rs":        "pub fn run() {}\n",
+			"tests/service_test.rs": "fn test_run() {}\n",
+			"proto/api.proto":       "syntax = \"proto3\";\n",
+		},
+	}
+	parser := &stubParser{
+		parsed: map[string]ports.ParsedFile{
+			"src/service.rs": {
+				Language: "Rust",
+				Lines:    10,
+				Markers: []ports.LegacyMarker{
+					{Line: 5, Kind: "UNWRAP_IN_PROD", Severity: domain.SeverityMedium, Message: "unwrap in prod", IgnoreInTests: true},
+				},
+			},
+			"tests/service_test.rs": {
+				Language: "Rust",
+				Lines:    10,
+				Markers: []ports.LegacyMarker{
+					{Line: 3, Kind: "UNWRAP_IN_PROD", Severity: domain.SeverityMedium, Message: "unwrap in prod", IgnoreInTests: true},
+				},
+			},
+		},
+	}
+
+	svc := NewMapService(scanner, []ports.LanguageParser{parser}, &fakeStore{})
+	svc.SetBlueprintRegistry(&stubBlueprintRegistry{bps: []domain.LanguageBlueprint{rustBP}})
+
+	res, err := svc.MapRepo(domain.MapOptions{RootDir: "demo"})
+	if err != nil {
+		t.Fatalf("MapRepo failed: %v", err)
+	}
+	if !slices.Contains(res.Graph.DetectedStack, "Rust") {
+		t.Errorf("expected Rust in DetectedStack, got %v", res.Graph.DetectedStack)
+	}
+	if !slices.Contains(res.Graph.Nodes["src/main.rs"].Tags, "entrypoint") {
+		t.Errorf("expected src/main.rs tagged entrypoint, got %v", res.Graph.Nodes["src/main.rs"].Tags)
+	}
+	if res.Graph.Nodes["tests/service_test.rs"].Kind != domain.NodeKindTest {
+		t.Errorf("expected tests/service_test.rs classified as test, got %s", res.Graph.Nodes["tests/service_test.rs"].Kind)
+	}
+	if !slices.Contains(res.Graph.Nodes["proto/api.proto"].Tags, "tier2-contract") {
+		t.Errorf("expected proto/api.proto tagged tier2-contract, got %v", res.Graph.Nodes["proto/api.proto"].Tags)
+	}
+
+	var prodUnwrap, testUnwrap bool
+	for _, h := range res.Graph.Hotspots {
+		if h.Code == "UNWRAP_IN_PROD" && h.FilePath == "src/service.rs" {
+			prodUnwrap = true
+		}
+		if h.Code == "UNWRAP_IN_PROD" && h.FilePath == "tests/service_test.rs" {
+			testUnwrap = true
+		}
+	}
+	if !prodUnwrap || testUnwrap {
+		t.Errorf("expected UNWRAP_IN_PROD on prod=%v (want true), test=%v (want false)", prodUnwrap, testUnwrap)
+	}
+}

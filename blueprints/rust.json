@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "1.0",
+  "id": "rust",
+  "name": "Rust",
+  "language": "Rust",
+  "extensions": [".rs"],
+  "detectFiles": ["Cargo.toml"],
+  "entrypoints": ["src/main.rs", "src/lib.rs"],
+  "testPatterns": ["tests/*", "*_test.rs"],
+  "importPatterns": [
+    "^\\s*use\\s+([^;]+);"
+  ],
+  "symbolRules": [
+    { "kind": "func", "pattern": "^\\s*(?:pub(?:\\([^)]+\\))?\\s+)?(?:async\\s+)?fn\\s+([A-Za-z_][\\w]*)" },
+    { "kind": "type", "pattern": "^\\s*(?:pub(?:\\([^)]+\\))?\\s+)?(?:struct|enum)\\s+([A-Za-z_][\\w]*)" },
+    { "kind": "interface", "pattern": "^\\s*(?:pub(?:\\([^)]+\\))?\\s+)?trait\\s+([A-Za-z_][\\w]*)" }
+  ],
+  "contractSurfaces": ["migrations/*", "*.proto"],
+  "dangerPatterns": [
+    {
+      "code": "UNSAFE_BLOCK",
+      "pattern": "\\bunsafe\\s*\\{",
+      "severity": "high",
+      "message": "Rust unsafe block bypasses memory-safety guarantees — document invariants and minimize scope.",
+      "messagePt": "Bloco unsafe em Rust ignora garantias de memória — documente invariantes e minimize o escopo.",
+      "exampleMatch": "unsafe { ptr.read() }",
+      "exampleNonMatch": "let value = safe_read(&buf);"
+    },
+    {
+      "code": "UNWRAP_IN_PROD",
+      "pattern": "\\.unwrap\\s*\\(",
+      "severity": "medium",
+      "message": "Calling .unwrap() in production code can panic at runtime — prefer ? or explicit error handling.",
+      "messagePt": "Chamar .unwrap() em produção pode causar panic — prefira ? ou tratamento explícito de erro.",
+      "ignoreInTests": true,
+      "exampleMatch": "let cfg = load_config().unwrap();",
+      "exampleNonMatch": "let cfg = load_config()?;"
+    }
+  ],
+  "preservationRules": [
+    "Avoid introducing .unwrap() in production Rust paths; propagate errors with ? or Result.",
+    "Never widen unsafe blocks or alter public trait signatures without explicit approval."
+  ]
+}

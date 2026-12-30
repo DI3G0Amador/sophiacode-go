@@ -22,7 +22,13 @@ type Service struct {
 	configStore ports.ConfigStore
 	rulesStore  ports.RulesStore
 	aiFactory   ports.AIProviderFactory
+	blueprints  ports.BlueprintRegistry
 	now         func() time.Time
+}
+
+// SetBlueprintRegistry wires an optional BlueprintRegistry so matched stack preservation rules flow into generated specs/tasks.
+func (s *Service) SetBlueprintRegistry(reg ports.BlueprintRegistry) {
+	s.blueprints = reg
 }
 
 // NewService constructs a specs Service.

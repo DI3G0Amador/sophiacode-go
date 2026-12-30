@@ -176,7 +176,25 @@ sophiacode task check --dir /path/to/repo --slug implement-oauth-login-with-jwt 
 sophiacode task archive --dir /path/to/repo implement-oauth-login-with-jwt
 ```
 
-### 5. Start the local REST JSON + SSE API server
+### 5. Language Blueprints (Contribute Any Language — No Go Required)
+
+Built-in first-class parsers cover **Go**, **TypeScript/TSX/JS**, and **Python**. For every other ecosystem, SophiaCode ships declarative JSON **Language Blueprints** (`blueprints/*.json`) embedded via `go:embed`:
+
+- **Built-in blueprints:** `rust`, `java-spring`, `csharp-dotnet`, `php-laravel`, `ruby-rails`
+- **Zero bloat & zero token waste:** regexes compile lazily (`sync.Once`) only for extensions actually present in your repo, blueprints are never copied into `.agents/`, and only the matched stack's preservation rules flow into `sophiacode task new`.
+- **Project-local overrides:** drop custom JSONs into `.sophiacode/blueprints/*.json`.
+
+```bash
+# List built-in + local blueprints:
+sophiacode blueprint list --dir /path/to/repo
+
+# Validate a blueprint JSON (schema, RE2 regexes, and match/non-match examples):
+sophiacode blueprint validate blueprints/rust.json
+```
+
+Want to add your stack? Open a PR with a single JSON file in [`blueprints/`](blueprints/README.md) (CI validates it automatically) or submit our **Language Blueprint** GitHub Issue form!
+
+### 6. Start the local REST JSON + SSE API server
 
 Exposes the full control plane (ready for the upcoming Web UI) bound to `127.0.0.1`:
 
@@ -292,6 +310,10 @@ sophiaCode-go/
 ├── .github/workflows/
 │   ├── ci.yml                            # gofmt, go vet, go test -race, go build
 │   └── release.yml                       # Tag-triggered v* cross-platform binaries + checksums
+├── blueprints/
+│   ├── README.md                         # How to contribute a language blueprint (1 JSON, no Go)
+│   ├── embed.go                          # go:embed *.json
+│   └── *.json                            # rust, java-spring, csharp-dotnet, php-laravel, ruby-rails
 ├── cmd/sophiacode/
 │   └── main.go                           # Composition root (supports -ldflags -X main.version)
 ├── docs/

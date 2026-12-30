@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "1.0",
+  "id": "csharp-dotnet",
+  "name": "C# / .NET",
+  "language": "C#",
+  "extensions": [".cs"],
+  "detectFiles": ["*.csproj", "*.sln"],
+  "entrypoints": ["Program.cs", "Startup.cs"],
+  "testPatterns": ["*Test.cs", "*Tests.cs"],
+  "importPatterns": [
+    "^\\s*using\\s+([A-Za-z0-9_.]+)\\s*;"
+  ],
+  "symbolRules": [
+    { "kind": "class", "pattern": "^\\s*(?:public\\s+|internal\\s+|sealed\\s+|abstract\\s+|partial\\s+)*class\\s+([A-Za-z_][\\w]*)" },
+    { "kind": "interface", "pattern": "^\\s*(?:public\\s+|internal\\s+)*interface\\s+([A-Za-z_][\\w]*)" },
+    { "kind": "type", "pattern": "^\\s*(?:public\\s+|internal\\s+)*record\\s+([A-Za-z_][\\w]*)" }
+  ],
+  "contractSurfaces": ["Migrations/*"],
+  "dangerPatterns": [
+    {
+      "code": "DESTRUCTIVE_DB_DELETE",
+      "pattern": "EnsureDeleted\\s*\\(",
+      "severity": "high",
+      "message": "Database.EnsureDeleted() permanently drops the database schema and data.",
+      "messagePt": "Database.EnsureDeleted() apaga permanentemente o schema e os dados do banco.",
+      "ignoreInTests": true,
+      "exampleMatch": "db.Database.EnsureDeleted();",
+      "exampleNonMatch": "db.Database.Migrate();"
+    },
+    {
+      "code": "SYNC_OVER_ASYNC",
+      "pattern": "\\.(Result\\b|Wait\\s*\\()",
+      "severity": "medium",
+      "message": "Blocking on tasks with .Result or .Wait() risks thread-pool starvation and deadlocks — use await.",
+      "messagePt": "Bloquear tasks com .Result ou .Wait() gera risco de deadlock — prefira await.",
+      "ignoreInTests": true,
+      "exampleMatch": "var user = service.GetUserAsync(id).Result;",
+      "exampleNonMatch": "var user = await service.GetUserAsync(id);"
+    },
+    {
+      "code": "RAW_SQL_INTERPOLATION",
+      "pattern": "FromSqlRaw\\s*\\(",
+      "severity": "high",
+      "message": "FromSqlRaw() requires strict parameterization to prevent SQL injection — prefer FromSqlInterpolated.",
+      "messagePt": "FromSqlRaw() exige parametrização estrita contra SQL injection — prefira FromSqlInterpolated.",
+      "exampleMatch": "ctx.Users.FromSqlRaw(\"SELECT * FROM Users WHERE Name = \" + name);",
+      "exampleNonMatch": "ctx.Users.FromSqlInterpolated($\"SELECT * FROM Users WHERE Name = {name}\");"
+    }
+  ],
+  "preservationRules": [
+    "Keep EF Core Migrations/ append-only and never call EnsureDeleted() outside isolated test harnesses.",
+    "Preserve async/await end-to-end instead of blocking with .Result or .Wait()."
+  ]
+}
